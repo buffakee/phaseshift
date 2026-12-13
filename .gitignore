@@ -1,0 +1,16 @@
+# Build output and development state
+/target/
+/.dev-state/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Evidence written by the headless checks (screenshots, logs, results)
+/crates/puck-clipboard/tests/headless/
+/crates/puck-clipboard/tests/keeper/
+/crates/puck-umbriel/tests/headless/
+/crates/puck-umbriel/tests/phaseshift_keys/
+/ui/tests/host/
+/scripts/tests/launcher/
+/scripts/tests/launcher-installed/

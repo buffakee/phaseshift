@@ -1,0 +1,358 @@
+//! Docked windows: the terminal, the user's real Alacritty, and the
+//! Mini browser, Chromium's app window. Each is shown over its tile of
+//! PhaseShift and hidden with it. The terminal is started here (through Umbriel);
+//! the browser is started by the service (crate `puck-browser`), which says which
+//! process it is, and is found by that process id (Chromium ignores `--class` in app
+//! mode).
+//!
+//! How:
+//! - The terminal is a floating window in the dashboard's own scratchpad (`puck`),
+//!   so Umbriel shows and hides it together with PhaseShift.
+//! - PhaseShift fills the usable area (its rule maximizes it to the edges), so
+//!   a spot inside PhaseShift is the same spot for `window-move-to top_left`, which
+//!   counts from the usable area. PhaseShift paints nothing over the terminal tile
+//!   and lets clicks there through to the terminal.
+//! - Umbriel has no "set this window's size in pixels" by id. The size is set with
+//!   `window-set-primary-extent` / `-secondary-extent` (fractions of the usable
+//!   area, which is PhaseShift's size) on the focused window; then focus goes back.
+//! - While its tile is not fully on screen (or the layout is being edited), it is
+//!   kept behind PhaseShift: PhaseShift paints over the tile and takes focus, and
+//!   the focused window of a scratchpad is drawn on top. Umbriel refuses to
+//!   minimize a window in a scratchpad ("needs a floating, unpinned window on a
+//!   workspace"), found in the host check.
+//!
+//! Messages and their shapes were taken from what `umbriel msg` sends.
+use crate::{Inner, ipc::Window, ipc::request};
+use puck_core::{
+    Error, Result,
+    desktop::{Area, TerminalDock, TerminalLook},
+};
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+/// Within this many pixels the terminal counts as in place (the probe measured 4).
+const SLACK: i64 = 4;
+
+/// Which docked window.
+#[derive(Clone, Copy)]
+pub(crate) enum Docked {
+    /// The terminal; its look is applied when Puck starts it.
+    Terminal(TerminalLook),
+    /// The Mini browser, by the process id the service started.
+    Browser(u32),
+}
+
+impl Docked {
+    fn name(self) -> &'static str {
+        match self {
+            Docked::Terminal(_) => "terminal",
+            Docked::Browser(_) => "Mini browser",
+        }
+    }
+    fn find(self, model: &crate::model::Model, names: &crate::model::Names) -> Option<Window> {
+        match self {
+            Docked::Terminal(_) => model.terminal_window(names).cloned(),
+            Docked::Browser(pid) => model.browser_window(i64::from(pid)).cloned(),
+        }
+    }
+}
+
+/// The command that starts the docked terminal: the configured one, plus Alacritty's
+/// background opacity when PhaseShift asked for one (it follows the tiles' card
+/// opacity; programs in it with a transparent theme, such as opencode,
+/// show through too). Alacritty normally keeps cells a program colours itself opaque;
+/// opencode's theme colours its own background, so `transparent_background_colors` is
+/// turned on as well, or opencode would stay solid. With a text size (the style file's `terminal_font_size`) it always starts at that size, whatever
+/// Alacritty's own setting says. Only this terminal gets these; the user's own
+/// Alacritty settings are untouched. Applied when it starts: a change takes effect at
+/// its next start.
+pub(crate) fn terminal_command(base: &str, look: TerminalLook) -> String {
+    if !base
+        .split_whitespace()
+        .next()
+        .is_some_and(|p| p.ends_with("alacritty"))
+    {
+        return base.to_string();
+    }
+    let mut command = base.to_string();
+    if let Some(o) = look.opacity.filter(|o| o.is_finite()) {
+        command += &format!(
+            " -o window.opacity={:.2} -o colors.transparent_background_colors=true",
+            o.clamp(0.0, 1.0)
+        );
+    }
+    // The user's chosen text size, whatever Alacritty's own setting says.
+    if let Some(size) = look.font_size.filter(|s| s.is_finite()) {
+        command += &format!(
+            " -o font.size={}",
+            (size.clamp(4.0, 72.0) * 100.0).round() / 100.0
+        );
+    }
+    command
+}
+
+pub(crate) fn dock(inner: &Inner, area: Option<Area>, which: Docked) -> Result<TerminalDock> {
+    let names = &inner.config.names;
+    let socket = &inner.config.socket;
+    let _one_at_a_time = inner.retrieving.lock().unwrap();
+    if let Docked::Browser(pid) = which {
+        // From now on its window is the browser, never the dashboard.
+        crate::update(inner, |state| {
+            state.model.browser_pid = Some(i64::from(pid))
+        });
+    }
+    let (dashboard, existing) = {
+        let state = inner.state.lock().unwrap();
+        if !state.connected {
+            return Err(Error::Unsupported("not connected to Umbriel".into()));
+        }
+        let dashboard = state
+            .model
+            .dashboard_window(names)
+            .filter(|w| w.visible)
+            .cloned()
+            .ok_or_else(|| {
+                Error::Conflict(format!(
+                    "PhaseShift is not showing; the {} is placed when it is",
+                    which.name()
+                ))
+            })?;
+        (dashboard, which.find(&state.model, names))
+    };
+    let act = |message: serde_json::Value| {
+        request(socket, &message).map_err(|e| Error::Conflict(format!("Umbriel refused: {e}")))
+    };
+    let mut done = TerminalDock::default();
+
+    // Out of sight: PhaseShift paints over the tile when it is not docked there, and
+    // the focused window of a scratchpad is drawn on top, so focusing PhaseShift
+    // covers the docked window. (Umbriel cannot minimize a window in a scratchpad.)
+    let Some(area) = area else {
+        if let Some(window) = existing {
+            let focused = request(socket, &json!({"cmd": "focused-window"}))
+                .ok()
+                .and_then(|f| f["id"].as_str().map(str::to_owned));
+            if window.scratchpad == names.dashboard
+                && window.visible
+                && focused.as_deref() != Some(dashboard.id.as_str())
+            {
+                act(json!({"cmd": "action", "action": "window-focus", "window": dashboard.id}))?;
+            }
+            done.covered = window.scratchpad == names.dashboard;
+            done.window = Some(window.id);
+        }
+        return Ok(done);
+    };
+    if area.width < 80 || area.height < 60 || dashboard.w <= 0 || dashboard.h <= 0 {
+        return Err(Error::Invalid(format!(
+            "the {} area is too small",
+            which.name()
+        )));
+    }
+
+    let focused_before = request(socket, &json!({"cmd": "focused-window"}))
+        .ok()
+        .and_then(|f| f["id"].as_str().map(str::to_owned));
+
+    // Start the terminal if it is not open; wait for a browser that has only just
+    // been started to show its window.
+    let window = match (existing, which) {
+        (Some(window), _) => window,
+        (None, Docked::Terminal(look)) => {
+            act(json!({"cmd": "action", "action": "spawn-floating",
+                       "command": terminal_command(&inner.config.terminal_command, look)}))?;
+            done.opened = true;
+            wait_for(inner, Duration::from_secs(8), |m| which.find(m, names)).ok_or_else(|| {
+                Error::Conflict(format!(
+                    "the terminal did not open (ran “{}”); is Alacritty installed?",
+                    inner.config.terminal_command
+                ))
+            })?
+        }
+        (None, Docked::Browser(_)) => {
+            wait_for(inner, Duration::from_secs(15), |m| which.find(m, names))
+                .ok_or_else(|| Error::Conflict("the Mini browser's window did not appear".into()))?
+        }
+    };
+    let id = window.id.clone();
+    done.window = Some(id.clone());
+
+    // With PhaseShift, floating.
+    if window.scratchpad != names.dashboard || !window.floating {
+        act(json!({"cmd": "action", "action": "window-focus", "window": id}))?;
+        if !window.floating {
+            act(json!({"cmd": "action", "action": "window-toggle-floating", "window": id}))?;
+        }
+        if window.scratchpad != names.dashboard {
+            act(
+                json!({"cmd": "action", "action": "window-move-to-scratchpad",
+                       "scratchpad": names.dashboard}),
+            )?;
+            // A window that opened on the workspace and took the focus (Chromium without
+            // Puck's Umbriel rule) put PhaseShift's modal scratchpad away; focusing
+            // PhaseShift brings it back (harmless when it is showing), with the window
+            // now in it.
+            act(json!({"cmd": "action", "action": "window-focus", "window": dashboard.id}))?;
+        }
+        wait_for(inner, Duration::from_secs(3), |m| {
+            which
+                .find(m, names)
+                .filter(|t| t.id == id && t.scratchpad == names.dashboard && t.visible)
+                .map(|_| ())
+        })
+        .ok_or_else(|| Error::Conflict(format!("the {} did not join PhaseShift", which.name())))?;
+        done.moved = true;
+    }
+
+    // Size and place, unless it is already there. A window that has just opened
+    // may still apply its own first size after ours, so check and try once more.
+    let (x, y) = (i64::from(area.x), i64::from(area.y));
+    let (want_x, want_y) = (dashboard.x + x, dashboard.y + y);
+    let off = |a: i64, b: i64| (a - b).abs() > SLACK;
+    let in_place = |t: &Window| {
+        !off(t.x, want_x)
+            && !off(t.y, want_y)
+            && !off(t.w, i64::from(area.width))
+            && !off(t.h, i64::from(area.height))
+    };
+    let fraction = |part: u32, whole: i64| (f64::from(part) / whole as f64).clamp(0.05, 1.0);
+    for _attempt in 0..2 {
+        if current(inner, &id).is_some_and(|t| in_place(&t)) {
+            break;
+        }
+        act(json!({"cmd": "action", "action": "window-focus", "window": id}))?;
+        act(
+            json!({"cmd": "action", "action": "window-set-primary-extent",
+                   "fraction": fraction(area.width, dashboard.w)}),
+        )?;
+        act(
+            json!({"cmd": "action", "action": "window-set-secondary-extent",
+                   "fraction": fraction(area.height, dashboard.h)}),
+        )?;
+        act(
+            json!({"cmd": "action", "action": "window-move-to", "anchor": "top_left",
+                   "x": x, "y": y, "window": id}),
+        )?;
+        wait_for(inner, Duration::from_secs(2), |m| {
+            which.find(m, names).filter(|t| in_place(t)).map(|_| ())
+        });
+        done.moved = true;
+    }
+
+    // Give focus back to whatever had it: normally PhaseShift, or the docked window
+    // itself when it had it (the Mini browser's page, when Alt opened its bar: handing
+    // the keyboard to PhaseShift then made Umbriel, set to move the pointer with focus,
+    // throw the pointer to the screen's centre). A window that took the focus as
+    // it opened (Chromium does) had it "before" without being given it: then PhaseShift
+    // gets it.
+    if done.moved || done.opened {
+        let back = focused_before
+            .filter(|before| !done.opened || *before != id)
+            .or_else(|| {
+                let state = inner.state.lock().unwrap();
+                state.model.dashboard_window(names).map(|w| w.id.clone())
+            });
+        if let Some(back) = back {
+            let _ = act(json!({"cmd": "action", "action": "window-focus", "window": back}));
+        }
+    }
+    Ok(done)
+}
+
+/// Give the keyboard to the Mini browser's page (`page`) or to the dashboard. Inside
+/// one scratchpad the focused window is drawn on top, so this also decides whether
+/// Puck's URL bar (painted by the dashboard) shows over the page.
+pub(crate) fn focus_browser(inner: &Inner, pid: u32, page: bool) -> Result<()> {
+    let names = &inner.config.names;
+    let target = {
+        let state = inner.state.lock().unwrap();
+        if !state.connected {
+            return Err(Error::Unsupported("not connected to Umbriel".into()));
+        }
+        let window = if page {
+            state.model.browser_window(i64::from(pid))
+        } else {
+            state.model.dashboard_window(names)
+        };
+        window
+            .filter(|w| w.visible)
+            .map(|w| w.id.clone())
+            .ok_or_else(|| {
+                Error::Conflict(if page {
+                    "the Mini browser is not showing".into()
+                } else {
+                    "PhaseShift is not showing".to_string()
+                })
+            })?
+    };
+    request(
+        &inner.config.socket,
+        &json!({"cmd": "action", "action": "window-focus", "window": target}),
+    )
+    .map(|_| ())
+    .map_err(|e| Error::Conflict(format!("Umbriel refused: {e}")))
+}
+
+pub(crate) fn current(inner: &Inner, id: &str) -> Option<Window> {
+    inner.state.lock().unwrap().model.window(id).cloned()
+}
+
+/// Wait until `probe` finds what it looks for in Umbriel's reported state.
+pub(crate) fn wait_for<T>(
+    inner: &Inner,
+    timeout: Duration,
+    mut probe: impl FnMut(&crate::model::Model) -> Option<T>,
+) -> Option<T> {
+    let deadline = Instant::now() + timeout;
+    let mut state = inner.state.lock().unwrap();
+    loop {
+        if let Some(found) = probe(&state.model) {
+            return Some(found);
+        }
+        let now = Instant::now();
+        if !state.connected || now >= deadline {
+            return None;
+        }
+        state = inner.changed.wait_timeout(state, deadline - now).unwrap().0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TerminalLook;
+    use super::terminal_command;
+
+    #[test]
+    fn alacritty_gets_the_requested_opacity_and_size_only() {
+        let base = "alacritty --class puck.terminal";
+        let look = |opacity, font_size| TerminalLook { opacity, font_size };
+        assert_eq!(
+            terminal_command(base, look(Some(0.85), None)),
+            "alacritty --class puck.terminal -o window.opacity=0.85 \
+             -o colors.transparent_background_colors=true"
+        );
+        assert_eq!(
+            terminal_command(base, look(Some(3.0), None)),
+            format!("{base} -o window.opacity=1.00 -o colors.transparent_background_colors=true")
+        );
+        assert_eq!(terminal_command(base, look(None, None)), base);
+        assert_eq!(terminal_command(base, look(Some(f64::NAN), None)), base);
+        assert_eq!(
+            terminal_command("foot --app-id x", look(Some(0.5), Some(14.0))),
+            "foot --app-id x"
+        );
+        // The chosen size, kept within 4–72 points.
+        assert_eq!(
+            terminal_command(base, look(None, Some(13.5))),
+            format!("{base} -o font.size=13.5")
+        );
+        assert_eq!(
+            terminal_command(base, look(Some(0.85), Some(200.0))),
+            format!(
+                "{base} -o window.opacity=0.85 -o colors.transparent_background_colors=true \
+                 -o font.size=72"
+            )
+        );
+        assert_eq!(terminal_command(base, look(None, Some(f64::NAN))), base);
+    }
+}

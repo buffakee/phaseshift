@@ -1,0 +1,15 @@
+[package]
+name = "puck-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+# Only for the local date and time in new note names (localtime_r).
+libc = "0.2"

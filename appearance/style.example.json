@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "font_family": "sans-serif",
+  "text_scale": 1.0,
+  "control_radius_scale": 1.0,
+  "card_radius": 18.0,
+  "border_width": 1.0,
+  "background_opacity": 1.0,
+  "card_opacity": 1.0
+}

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "enabled": true,
+  "mode": "dark",
+  "colors": {
+    "error": "#ed8296",
+    "error_container": "#55364d",
+    "hover": "#a0ddc0",
+    "on_error": "#3b2029",
+    "on_error_container": "#f68b9e",
+    "on_hover": "#1d3029",
+    "on_primary": "#302c1e",
+    "on_primary_container": "#f7e9a8",
+    "on_secondary": "#252740",
+    "on_secondary_container": "#b3b8ed",
+    "on_surface": "#ece9f4",
+    "on_surface_variant": "#a5a7c6",
+    "on_tertiary": "#1d3029",
+    "on_tertiary_container": "#a0ddc0",
+    "outline_variant": "#3e4166",
+    "primary": "#f7e9a8",
+    "primary_container": "#585552",
+    "scrim": "#000000",
+    "secondary": "#b3b8ed",
+    "secondary_container": "#444667",
+    "shadow": "#0b0c1b",
+    "surface": "#15162e",
+    "surface_container": "#20213d",
+    "surface_container_high": "#27284a",
+    "surface_container_highest": "#2e2f58",
+    "surface_container_low": "#1a1b35",
+    "tertiary": "#a0ddc0",
+    "tertiary_container": "#3e5159"
+  },
+  "status": {
+    "success": "#a5d19c",
+    "warning": "#f3e09d"
+  },
+  "source": "noctalia-builtin-Noctalia@16e4fbe501dfc93813905a981a6b9e8724870577"
+}

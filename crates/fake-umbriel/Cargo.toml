@@ -1,0 +1,11 @@
+[package]
+name = "fake-umbriel"
+description = "A pretend Umbriel IPC socket for Puck's tests. Not a compositor; never shipped."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true

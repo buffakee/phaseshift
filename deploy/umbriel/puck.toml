@@ -1,0 +1,58 @@
+# Puck's Umbriel setup. Installed as ~/.config/umbriel/puck.toml by
+# deploy/umbriel/puck-config.py, which also adds "puck.toml" to the optional include
+# list of your config.toml. Optional means: if this file is ever removed, Umbriel
+# simply carries on without Puck (your own scratchpad keys keep working).
+# Undo everything with:  python3 @PUCK_LIB@/deploy/umbriel/puck-config.py undo
+# Full guide: deploy/umbriel/README.md in Puck's source code.
+
+# Puck's dashboard. It is started by the login service `puck` (scripts/install.py), not
+# by Umbriel, so there is no spawn_when_empty here (that would start a second dashboard). If the dashboard
+# quits, the empty pad hides instead of leaving a blank backdrop.
+[[scratchpad]]
+name = "puck"
+hide_when_empty = true
+
+# Puck's parked windows. Never shown by a key of its own.
+[[scratchpad]]
+name = "puck-parked"
+
+# The Puck window (and only it: app id AND exact title) opens hidden in "puck",
+# filling the screen below your bar (maximised to the edges: no border, no gaps) rather
+# than full screen, so your top bar stays visible and the docked terminal
+# can show through PhaseShift (full screen draws black behind the window).
+[[window_rule]]
+match.app_id = "^org[.]quickshell$"
+match.title = "^Puck$"
+default_scratchpad = "puck"
+default_maximize_to_edges = true
+
+# The Mini browser: Puck's own Chromium. Chromium names its app window after
+# the page and the profile ("chrome-<page>-PuckMiniBrowser"), and only Puck uses that
+# profile. It opens floating straight into PhaseShift, where Puck places it over its
+# tile; without this rule it would open on your workspace and take the focus first.
+[[window_rule]]
+match.app_id = "^chrome-.*-PuckMiniBrowser$"
+default_scratchpad = "puck"
+default_floating = true
+
+# Puck Settings: opens over PhaseShift, floating in the middle, like
+# a parked window brought over it with Alt+click. A click on PhaseShift beside it
+# closes it.
+[[window_rule]]
+match.app_id = "^org[.]quickshell$"
+match.title = "^Puck Settings$"
+default_scratchpad = "puck"
+default_floating = true
+default_floating_size_px = { width = 960, height = 700 }
+
+[keybinds]
+# Summon / dismiss Puck.
+"Alt+E" = { action = "scratchpad-toggle puck", repeat = false }
+# Park the focused window; does nothing while Puck is showing.
+"Alt+Shift+E" = { action = "spawn @PUCK_LIB@/bin/puckctl park", repeat = false }
+# Bring every parked window back (recovery).
+"Mod+Ctrl+E" = { action = "spawn @PUCK_LIB@/bin/puckctl recover-all", repeat = false }
+# Open Puck Settings over PhaseShift: only while PhaseShift shows, so Ctrl+,
+# in your apps is untouched. An Umbriel key, so it works whichever window has the
+# keyboard (the docked terminal or Mini browser would otherwise take it).
+"submap[phaseshift],Ctrl+Comma" = { action = "spawn /usr/bin/quickshell ipc -p @PUCK_LIB@/ui/shell.qml call puck settings", repeat = false }

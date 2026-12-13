@@ -1,0 +1,16 @@
+[package]
+name = "puck-umbriel"
+description = "Puck's Umbriel adapter: follows Umbriel's IPC events, keeps the parked list, retrieves windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+puck-core = { path = "../puck-core" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+fake-umbriel = { path = "../fake-umbriel" }
+tempfile.workspace = true

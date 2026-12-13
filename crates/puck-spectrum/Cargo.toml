@@ -1,0 +1,10 @@
+[package]
+name = "puck-spectrum"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# The waveform under Now playing: the desktop's sound output turned into bars.
+# No dependencies: PipeWire's own `pw-record` reads the sound, a small FFT here does the rest.
+[dependencies]

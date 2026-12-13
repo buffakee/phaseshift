@@ -1,0 +1,14 @@
+[package]
+name = "puck-capture"
+description = "Images of individual windows, including hidden (parked) ones, through the standard ext-image-copy-capture Wayland protocols"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+rustix = { version = "1", features = ["fs", "event"] }
+memmap2 = "0.9"
+png = "0.17"

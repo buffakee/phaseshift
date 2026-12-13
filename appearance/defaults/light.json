@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "enabled": true,
+  "mode": "light",
+  "colors": {
+    "error": "#a53c59",
+    "error_container": "#cbacbe",
+    "hover": "#3b4168",
+    "on_error": "#f0eff7",
+    "on_error_container": "#861d3f",
+    "on_hover": "#fff0bd",
+    "on_primary": "#f0eff7",
+    "on_primary_container": "#3b3f95",
+    "on_secondary": "#f0eff7",
+    "on_secondary_container": "#3e466f",
+    "on_surface": "#292b45",
+    "on_surface_variant": "#414765",
+    "on_tertiary": "#fff0bd",
+    "on_tertiary_container": "#3b4067",
+    "outline_variant": "#a4aac9",
+    "primary": "#5058b1",
+    "primary_container": "#b2b5d8",
+    "scrim": "#000000",
+    "secondary": "#555e88",
+    "secondary_container": "#b3b6cc",
+    "shadow": "#333652",
+    "surface": "#dcddea",
+    "surface_container": "#cfd2e4",
+    "surface_container_high": "#c2c6dd",
+    "surface_container_highest": "#b5bad5",
+    "surface_container_low": "#d5d7e7",
+    "tertiary": "#3b4168",
+    "tertiary_container": "#abaec3"
+  },
+  "status": {
+    "success": "#39683a",
+    "warning": "#755a1d"
+  },
+  "source": "noctalia-builtin-Noctalia@16e4fbe501dfc93813905a981a6b9e8724870577"
+}

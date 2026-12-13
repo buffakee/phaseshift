@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Puck Settings
+Comment=Arrange PhaseShift's tiles
+Exec=quickshell ipc -p @LIB@/ui/shell.qml call puck settings
+Icon=preferences-desktop
+Terminal=false
+Categories=Settings;
+Keywords=puck;phaseshift;layout;tiles;

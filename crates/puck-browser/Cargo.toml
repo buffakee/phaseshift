@@ -1,0 +1,15 @@
+[package]
+name = "puck-browser"
+description = "Puck's Mini browser: starts Chromium's app window and steers it over a private DevTools pipe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+puck-core = { path = "../puck-core" }
+serde_json.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "puck-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+puck-core = { path = "../puck-core" }
+puck-umbriel = { path = "../puck-umbriel" }
+puck-capture = { path = "../puck-capture" }
+puck-clipboard = { path = "../puck-clipboard" }
+puck-browser = { path = "../puck-browser" }
+puck-calendar = { path = "../puck-calendar" }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+fake-umbriel = { path = "../fake-umbriel" }
+tempfile.workspace = true

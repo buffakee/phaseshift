@@ -1,0 +1,7 @@
+# Lets Noctalia write Puck's colours whenever your colour scheme changes.
+# Copy this file to ~/.config/noctalia/puck.toml (Noctalia reads every .toml file in
+# that folder). The template is the copy `scripts/install.py` puts in ~/.local/lib/puck.
+# No restart is needed: Puck watches the file Noctalia writes.
+[theme.templates.user.puck]
+input_path = "~/.local/lib/puck/appearance/noctalia/puck.json"
+output_path = "$XDG_STATE_HOME/puck/appearance.json"

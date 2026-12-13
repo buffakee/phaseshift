@@ -1,0 +1,26 @@
+# Puck as a login service. Installed as ~/.config/systemd/user/puck.service by
+# scripts/install.py, which fills in @LIB@ (normally ~/.local/lib/puck).
+[Unit]
+Description=The Puck Protocol (PhaseShift)
+# Only in an Umbriel session: it starts once Umbriel is up and stops with it. The
+# keyring holds the key of the saved clipboard history.
+PartOf=graphical-session.target
+After=umbriel-session.target graphical-session.target oo7-daemon.service
+# If it keeps failing, give up rather than restart for ever (5 times in 2 minutes).
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/python3 "@LIB@/puck-live.py" --wait-for-desktop 20
+Environment=PYTHONUNBUFFERED=1
+# A crash of the service or the dashboard ends the launcher with an error: start again.
+Restart=on-failure
+RestartSec=2
+# Stopping: the launcher puts away the dashboard, then the service (and its Mini
+# browser); anything left after that is cleaned up. The docked terminal and parked
+# windows belong to Umbriel and stay open.
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=umbriel-session.target

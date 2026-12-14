@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/puck-core", "crates/puck-service", "crates/puck-umbriel", "crates/puck-capture", "crates/puck-clipboard", "crates/puck-browser", "crates/puck-calendar", "crates/puck-spectrum", "crates/fake-umbriel"]
+members = ["crates/puck-core", "crates/puck-service", "crates/puck-umbriel", "crates/puck-capture", "crates/puck-clipboard", "crates/puck-browser", "crates/puck-calendar", "crates/puck-spectrum", "crates/puck-launch", "crates/puck-visuals", "crates/fake-umbriel"]
 resolver = "2"
 
 [workspace.package]

@@ -41,6 +41,7 @@ if sys.argv[1:2] == ['--installed']:
     LIB = Path(sys.argv[2]).resolve()
     OUT = OUT.with_name('launcher-installed')
     LAUNCHER, PUCKCTL, SHELL = LIB / 'puck-live.py', LIB / 'bin/puckctl', LIB / 'ui/shell.qml'
+BIN_DIR = PUCKCTL.parent   # where puck-live.py finds puck-launch too
 
 APP = '''import gi, sys
 gi.require_version('Gtk', '4.0')
@@ -369,6 +370,12 @@ def main():
             ui_pid = next((k for k in kids if 'quickshell' in Path(f'/proc/{k}/cmdline').read_text()), None)
             service_pid = next((k for k in kids if 'puck-service' in Path(f'/proc/{k}/cmdline').read_text()), None)
             evidence['children'] = {'quickshell': ui_pid, 'service': service_pid}
+            # The docked terminal is started with Puck's app launcher in it.
+            service_args = Path(f'/proc/{service_pid}/cmdline').read_bytes().split(b'\0') if service_pid else []
+            want = f'alacritty --class puck.terminal -e {BIN_DIR / "puck-launch"}'.encode()
+            check('service_starts_the_terminal_with_the_launcher',
+                  b'--terminal-command' in service_args and want in service_args,
+                  [a.decode(errors="replace") for a in service_args])
             os.kill(ui_pid, signal.SIGKILL)
             code = started.wait(timeout=20)
             check('dashboard_crash_stops_everything', code == 1 and not alive(service_pid)

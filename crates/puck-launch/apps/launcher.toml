@@ -1,0 +1,117 @@
+# The apps in PhaseShift's terminal tile (Puck's launcher).
+#
+# Each [[app]] is one line in the menu, shown in this order:
+#   name         what the menu shows
+#   description  one short line under it (optional)
+#   command      the program and its options, each in its own quotes
+#   wait         optional: true keeps what the app showed until Enter is pressed
+#                (for apps that print something and stop, such as fastfetch)
+#
+# In a command, "~/" at the start means your home folder, "$PUCK_CONFIG/" at the start
+# means Puck's settings folder (normally ~/.config/puck), and "$NAME" on its own is
+# that environment variable (for example "$SHELL", your usual shell).
+# An app whose program is not installed stays in the list, greyed out; most install
+# with `sudo dnf install NAME`.
+#
+# After saving this file the menu reads it again by itself (or press r).
+
+[[app]]
+name = "Shell"
+description = "Your usual terminal"
+command = ["$SHELL"]
+
+[[app]]
+name = "opencode"
+description = "AI coding assistant"
+command = ["opencode"]
+
+[[app]]
+name = "Flight tracker"
+description = "Live aircraft on a world map"
+command = ["puck-flights"]
+
+[[app]]
+name = "Satellite tracker"
+description = "Satellites moving over the Earth"
+command = ["puck-satellites"]
+
+[[app]]
+name = "Ambient"
+description = "Plasma, stars, Matrix rain, 3D shapes"
+command = ["puck-ambient"]
+
+[[app]]
+name = "Night sky"
+description = "Live planetarium (astroterm)"
+command = ["astroterm", "--color", "--constellations", "--unicode"]
+
+[[app]]
+name = "Weather"
+description = "Forecast; needs a free key (wego)"
+command = ["wego"]
+
+[[app]]
+name = "Ping graph"
+description = "Is the internet slow? (gping)"
+command = ["gping", "1.1.1.1"]
+
+[[app]]
+name = "Bonsai"
+description = "Grows bonsai trees, forever (cbonsai)"
+command = ["cbonsai", "--live", "--infinite"]
+
+[[app]]
+name = "Aquarium"
+description = "Fish, sharks, a submarine"
+command = ["asciiquarium"]
+
+[[app]]
+name = "Audio visualiser"
+description = "Bars that move with the music (cava)"
+command = ["cava"]
+
+[[app]]
+name = "NetHack"
+description = "The classic dungeon game"
+command = ["nethack"]
+
+[[app]]
+name = "Files"
+description = "File manager with previews (yazi)"
+command = ["yazi"]
+
+[[app]]
+name = "System summary"
+description = "This computer at a glance"
+command = ["fastfetch", "--logo", "none"]
+wait = true
+
+[[app]]
+name = "Volume mixer"
+description = "Volume per app (wiremix)"
+command = ["wiremix"]
+
+[[app]]
+name = "News"
+description = "RSS reader (newsboat)"
+command = ["newsboat"]
+
+[[app]]
+name = "Calendar"
+description = "Calendar and to-dos (calcurse)"
+command = ["calcurse"]
+
+[[app]]
+name = "Puck notes"
+description = "Read your notes (glow)"
+command = ["glow", "~/.local/share/puck/notes"]
+
+[[app]]
+name = "Git"
+description = "Puck project in lazygit"
+command = ["lazygit"]
+
+[[app]]
+name = "Spotify"
+description = "Spotify player; needs Premium (ncspot)"
+command = ["ncspot"]

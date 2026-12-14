@@ -43,6 +43,17 @@ Inside, it uses these crates:
 | `puck-spectrum` | The waveform under Now playing, from PipeWire's `pw-record` (a port of Noctalia's bar visualiser) |
 | `fake-umbriel` | A pretend Umbriel socket for tests only |
 
+Two crates are programs that run *inside* the docked terminal, not parts of the service:
+
+| Crate | Role |
+|---|---|
+| `puck-launch` | The app menu the docked terminal opens on (`~/.config/puck/launcher.toml`); runs the chosen app in the same terminal and comes back when it ends |
+| `puck-visuals` | `puck-flights`, `puck-satellites` and `puck-ambient`: full-screen terminal visualisers built from Cybercenter's files (MPL-2.0, see `crates/puck-visuals/README.md`) |
+
+The service starts the terminal with `--terminal-command` (the launcher passes Alacritty
+`-e puck-launch`); everything Puck sets for that terminal (opacity, text size) goes
+before `-e`.
+
 ## The interface (`ui/`)
 
 `ui/shell.qml` is the Quickshell entry point. It shows PhaseShift (`Dashboard.qml`),

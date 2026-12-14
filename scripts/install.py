@@ -36,7 +36,8 @@ import subprocess as sp
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAMS = ('puck-service', 'puckctl', 'puck-spectrum')
+PROGRAMS = ('puck-service', 'puckctl', 'puck-spectrum', 'puck-launch',
+            'puck-flights', 'puck-satellites', 'puck-ambient')
 UNIT = 'puck.service'
 SETTINGS_ENTRY = 'puck-settings.desktop'
 

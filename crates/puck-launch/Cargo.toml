@@ -1,0 +1,18 @@
+[package]
+name = "puck-launch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# The app launcher in PhaseShift's terminal tile: a menu
+# of terminal apps (a shell, opencode, Puck's flight tracker, ...) read from
+# ~/.config/puck/launcher.toml. Choosing one runs it in the same terminal; when it ends
+# the menu comes back.
+[dependencies]
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }
+crossterm = "=0.29.0"
+serde.workspace = true
+toml = "0.9"
+# Only for signals while an app runs, and for putting the terminal back as it was.
+libc = "0.2"

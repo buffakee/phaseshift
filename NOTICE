@@ -35,5 +35,15 @@ Noctalia (MIT License, Copyright (c) 2026 Noctalia Authors)
   AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Rust libraries Puck is built with keep their own licences (all MIT, Apache-2.0,
-BSD-3-Clause, Zlib, Unicode-3.0 or Unlicense options); `cargo metadata` lists them.
+Cybercenter (Mozilla Public License 2.0, Copyright (c) 2026 Aleksandr Oreskin and
+cyberfracture.com; https://github.com/masterhej/cybercenter)
+  - crates/puck-visuals: the flight tracker, satellite tracker and ambient
+    visualisers are built from Cybercenter's files (commit 6ac7154). Those files stay
+    under MPL-2.0, file by file; each says where it came from and what Puck changed.
+    The licence text is crates/puck-visuals/LICENSE and Cybercenter's own notice,
+    which also credits SunCalc (BSD-2-Clause) and the data providers, is
+    crates/puck-visuals/NOTICE.
+
+Rust libraries Puck is built with keep their own licences (MIT, Apache-2.0,
+BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unlicense, and CDLA-Permissive-2.0 for the
+bundled list of web certificate authorities); `cargo metadata` lists them.

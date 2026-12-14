@@ -199,6 +199,7 @@ fn bind(path: &Path) -> Result<UnixListener> {
 const USAGE: &str = "usage: puck-service --state-dir PATH [--socket PATH]\n\
      \x20      [--desktop none|umbriel] [--umbriel-socket PATH]\n\
      \x20      [--dashboard-scratchpad NAME] [--parked-scratchpad NAME]\n\
+     \x20      [--terminal-command COMMAND]\n\
      \x20      [--previews on|off] [--clipboard on|off]\n\
      \x20      [--browser on|off] [--browser-command PROGRAM]\n\
      \x20      [--notifications on|off] [--notifications-command PROGRAM]\n\
@@ -265,6 +266,7 @@ fn run() -> Result<()> {
     let mut desktop = "none".to_string();
     let mut umbriel_socket: Option<PathBuf> = None;
     let (mut dashboard_pad, mut parked_pad): (Option<String>, Option<String>) = (None, None);
+    let mut terminal_command: Option<String> = None;
     let mut previews_on: Option<bool> = None;
     let mut clipboard_on = false;
     let mut browser_on = true;
@@ -287,6 +289,9 @@ fn run() -> Result<()> {
                      --desktop umbriel follows Umbriel (socket: --umbriel-socket, else\n\
                      $UMBRIEL_SOCKET, else $XDG_RUNTIME_DIR/umbriel-$WAYLAND_DISPLAY.sock)\n\
                      using the scratchpads puck and puck-parked. Default: --desktop none.\n\
+                     --terminal-command is how the docked terminal starts (default\n\
+                     \"alacritty --class puck.terminal\"; the live launcher adds\n\
+                     \"-e .../puck-launch\" for the app launcher).\n\
                      With Umbriel it keeps images of parked windows for previews, in\n\
                      SOCKET.previews/ next to the socket (--previews off to disable).\n\
                      --clipboard on keeps the clipboard history (default off), saved\n\
@@ -310,6 +315,7 @@ fn run() -> Result<()> {
             "--umbriel-socket" => umbriel_socket = Some(args.next().ok_or_else(usage)?.into()),
             "--dashboard-scratchpad" => dashboard_pad = Some(args.next().ok_or_else(usage)?),
             "--parked-scratchpad" => parked_pad = Some(args.next().ok_or_else(usage)?),
+            "--terminal-command" => terminal_command = Some(args.next().ok_or_else(usage)?),
             "--previews" => {
                 previews_on = match args.next().as_deref() {
                     Some("on") => Some(true),
@@ -347,6 +353,9 @@ fn run() -> Result<()> {
         if let Some(name) = parked_pad {
             config.names.parked = name;
         }
+        if let Some(command) = terminal_command {
+            config.terminal_command = command;
+        }
         if config.names.dashboard == config.names.parked {
             return Err(Error::Invalid(
                 "the dashboard and parked scratchpads must differ".into(),
@@ -356,6 +365,7 @@ fn run() -> Result<()> {
     } else if umbriel_socket.is_some()
         || dashboard_pad.is_some()
         || parked_pad.is_some()
+        || terminal_command.is_some()
         || previews_on.is_some()
     {
         return Err(Error::Invalid(

@@ -14,10 +14,12 @@ Puck uses your desktop's colours, fonts and icons. Today it runs on the
 > Umbriel 1.0, Noctalia, Quickshell 0.2.1). Expect rough edges, and read
 > [How this was made](#how-this-was-made) before you run it.
 
-![Puck in use: summoning PhaseShift, writing a note, parking a window and bringing it back](docs/media/demo.gif)
+![Puck in use: summoning PhaseShift, using a parked window over it with Alt+click, bringing one back and parking it again](docs/media/demo.gif)
 
 _Everything in these images is made-up demo content, recorded on a private
-headless test desktop by [`scripts/demo/make_media.py`](scripts/demo/make_media.py)._
+headless test desktop by [`scripts/demo/make_media.py`](scripts/demo/make_media.py). The mini
+browser shows real home pages (GitHub, YouTube, Google) as they were on the day of
+recording, not signed in; they belong to their owners._
 
 ## What's on the board
 
@@ -29,7 +31,7 @@ headless test desktop by [`scripts/demo/make_media.py`](scripts/demo/make_media.
 | **To-do** | One Markdown checklist (`todo.md`) |
 | **Clipboard** | Clipboard history, saved encrypted with the key in your keyring; password-manager copies kept only briefly |
 | **Parked windows** | Live previews of parked windows; click to bring one back, Alt+click to use it over PhaseShift |
-| **Terminal** | A real Alacritty window docked into its tile |
+| **Terminal** | A real Alacritty window docked into its tile, opening on a menu of terminal apps |
 | **Mini browser** | A Chromium app window in its own profile, docked into its tile |
 | **Calendar** | Upcoming events from iCal addresses you add (read-only) |
 | **Notifications** | Recent desktop notifications |
@@ -41,6 +43,42 @@ headless test desktop by [`scripts/demo/make_media.py`](scripts/demo/make_media.
 Every tile is a module. Add, remove, move and resize them in **Puck Settings**,
 and place most of them more than once.
 
+## Parking, and quick use with Alt+click
+
+**Park** a window (Alt+Shift+E) and it leaves your workspaces but keeps running, with
+nothing closed and no work lost. It waits on PhaseShift as a live preview. From there:
+
+- **Click** it to bring it back to the workspace you came from.
+- **Alt+click** it for **quick use**: the window opens large over PhaseShift, with the
+  keyboard, so you can check something, type a line or copy a value. It's the real
+  app, not a picture. **Click beside it** and it goes straight back among the parked
+  windows. Hide PhaseShift instead and it hides too, open where you left it next time.
+
+![Quick use: a parked text editor opened over PhaseShift with Alt+click, a line being typed into it](docs/media/05-quick-use.png)
+
+If anything ever goes wrong, **Mod+Ctrl+E** brings every parked window back, even
+when Puck isn't running.
+
+## Terminal apps
+
+The terminal tile opens on a short menu of terminal apps: your shell, opencode, a
+flight tracker, a satellite tracker, ambient visuals, a bonsai tree, lazygit, yazi and
+more (20 to start with). Pick one with the arrow keys and Enter; when it ends, the menu
+comes back. Apps that aren't installed are shown greyed out. Press `e` to edit the
+list (`~/.config/puck/launcher.toml`).
+
+| The menu | opencode | Flight tracker | Satellite tracker |
+|---|---|---|---|
+| ![The launcher's menu in the terminal tile](docs/media/06-app-menu.png) | ![opencode](docs/media/06-app-opencode.png) | ![Flight tracker, demo mode](docs/media/06-app-flights.png) | ![Satellite tracker, demo mode](docs/media/06-app-satellites.png) |
+| **Ambient** | **Bonsai** (cbonsai) | **Git** (lazygit) | **Files** (yazi) |
+| ![Ambient visuals](docs/media/06-app-ambient.png) | ![Bonsai](docs/media/06-app-bonsai.png) | ![lazygit on a made-up project](docs/media/06-app-lazygit.png) | ![yazi on made-up files](docs/media/06-app-yazi.png) |
+
+The flight tracker, satellite tracker and ambient visuals are Puck's own small
+programs (`puck-flights`, `puck-satellites`, `puck-ambient`), built from parts of
+[Cybercenter](https://github.com/masterhej/cybercenter). In these images they run in
+their `--demo` mode with made-up aircraft and orbits, and lazygit and yazi show made-up
+files. Each close-up is the terminal tile, cut from a full-screen image on this page.
+
 ## Layouts
 
 Your layout is stored as fractions of the screen, so it fits any monitor.
@@ -51,9 +89,10 @@ Your layout is stored as fractions of the screen, so it fits any monitor.
 
 ## Themes
 
-Puck follows your Noctalia colour scheme and changes with it. This takes one extra
-step after installing (see [Install](#install)). These are colour schemes that come
-with Noctalia:
+Puck follows your Noctalia colour scheme and changes with it, and so does the docked
+terminal, through Noctalia's own Alacritty template. This takes one extra step after
+installing (see [Install](#install)). These are colour schemes that come with
+Noctalia (the terminal apps above are shown in them too):
 
 | Tokyo Night | Catppuccin | Gruvbox |
 |---|---|---|
@@ -72,6 +111,15 @@ roundness, transparency and the terminal's text size can be changed in Settings.
 | **Keys** | **General** |
 | ![Settings: Puck's keys](docs/media/03-settings-keys.png) | ![Settings: start at login and other options](docs/media/03-settings-general.png) |
 
+## Known issues
+
+- **Pasting an image into a WhatsApp Web chat in the mini browser seems to do nothing.**
+  WhatsApp shows the "send picture" preview in a layer that keeps part of the width for
+  a side panel. In the mini browser's narrow tile, where Puck rearranges WhatsApp Web's
+  page (`crates/puck-browser/src/sites/whatsapp.js`), the preview is squeezed into a
+  thin strip behind the chat. Text pastes fine, and other sites aren't affected. A fix
+  is expected in the next release.
+
 ## Requirements
 
 Puck works only where all of these are present:
@@ -85,6 +133,8 @@ Puck works only where all of these are present:
 - For some tiles: Alacritty (terminal), Chromium (mini browser), PipeWire's
   `pw-record` (waveform), `curl` (calendar, site icons), a Secret Service keyring
   such as GNOME Keyring (saved clipboard history).
+- For the terminal menu, any of the apps you want in it (opencode, cbonsai, lazygit,
+  yazi, …). Puck's own trackers and visuals are built and installed with Puck.
 
 It has been tested only on Fedora 45 (x86_64). Other distributions with the same
 pieces should work, but nobody has checked yet.
@@ -145,7 +195,11 @@ want them gone.
 Notes are plain `.md` files in `~/.local/share/puck/notes/`. Nothing is sent
 anywhere, except what you ask for: the calendar fetches the addresses you add,
 the mini browser loads the pages you open, and clipboard links fetch their site's
-icon (turn this off with `PUCK_SITE_ICONS=0`). The clipboard history is
+icon (turn this off with `PUCK_SITE_ICONS=0`). When you open them, the flight tracker
+fetches aircraft positions from OpenSky or adsb.lol (around Denver unless you give it
+`--near LAT,LON`) and the satellite tracker fetches orbit data from CelesTrak; neither
+sends your location unless you set one. Apps you add to the terminal menu do whatever
+they do. The clipboard history is
 stored encrypted (XChaCha20-Poly1305), with its key in your desktop keyring.
 
 ## How this was made
@@ -187,6 +241,8 @@ Details are in [AI_USE.md](AI_USE.md). Bug reports and reviews are very welcome.
 
 Puck is free software under the GNU General Public License, version 3 only
 (`GPL-3.0-only`); see [LICENSE](LICENSE). Some colour-palette data and icon names
-come from Noctalia (MIT License); see [NOTICE](NOTICE).
+come from Noctalia (MIT License), and the trackers and visuals in `crates/puck-visuals`
+are built from Cybercenter's files, which stay under the Mozilla Public License 2.0;
+see [NOTICE](NOTICE).
 
 Puck is an independent project, not affiliated with Umbriel, Noctalia or Anthropic.

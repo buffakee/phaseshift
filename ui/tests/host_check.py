@@ -39,6 +39,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / 'host'
 SERVICE = ROOT / 'target/debug/puck-service'
 PUCKCTL = ROOT / 'target/debug/puckctl'
+# The docked terminal runs Puck's app launcher, as scripts/puck-live.py starts it.
+LAUNCHER = ROOT / 'target/debug/puck-launch'
 SHELL = ROOT / 'ui/shell.qml'
 # Test-only Wayland clients (screen pixels, a virtual pointer) built from the pinned
 # Umbriel source checkout (tests/support/wayland_clients.py).
@@ -287,7 +289,8 @@ def main():
                                     # calendars: nothing is fetched. Desktop notifications
                                     # watch this check's private session bus only.
                                     '--calendar', 'on', '--calendar-config', str(state / 'calendars.json'),
-                                    '--notifications', 'on'],
+                                    '--notifications', 'on',
+                                    '--terminal-command', f'alacritty --class puck.terminal -e {LAUNCHER}'],
                                    env=service_env, stdout=logs['service'], stderr=logs['service'])
                 processes.append(service)
                 wait_for(lambda: puck_socket.exists(), bool, timeout=5, interval=.05)
@@ -852,6 +855,20 @@ def main():
                   and tw.get('visible'), {'window': tw, 'hole': hole, 'dashboard': (dash.get('x'), dash.get('y'))})
             check('focus_given_back_to_phaseshift', (query('focused-window') or {}).get('id') == dash.get('id'),
                   query('focused-window'))
+            # The docked Alacritty runs Puck's launcher, and Puck's look options
+            # reached Alacritty (they go before -e, not to the launcher).
+            term_pid = tw.get('pid')
+            children = sp.run(['pgrep', '-a', '-P', str(term_pid)], capture_output=True, text=True).stdout \
+                if term_pid else ''
+            check('docked_terminal_runs_the_launcher', str(LAUNCHER) in children, children)
+            try:
+                term_args = Path(f'/proc/{term_pid}/cmdline').read_bytes().split(b'\0')
+            except OSError:
+                term_args = []
+            e_at = term_args.index(b'-e') if b'-e' in term_args else -1
+            check('terminal_look_options_go_to_alacritty', e_at > 0 and b'-o' in term_args[:e_at]
+                  and term_args[e_at + 1:] in ([str(LAUNCHER).encode(), b''], [str(LAUNCHER).encode()]),
+                  [a.decode(errors='replace') for a in term_args])
 
             try:
                 from wayland_clients import compile_clients

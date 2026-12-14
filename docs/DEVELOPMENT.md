@@ -70,6 +70,9 @@ mkdir -p /tmp/puck-tests
 | Notifications | `/usr/bin/dbus-run-session --config-file=tests/support/bus.conf -- /usr/bin/python3 scripts/tests/notifications_check.py` | The notifications list, on a private bus |
 | Clipboard | `/usr/bin/dbus-run-session --config-file=tests/support/bus.conf -- /usr/bin/python3 crates/puck-clipboard/tests/keeper_check.py` | Saved, encrypted clipboard history |
 | Umbriel setup | `python3 deploy/umbriel/tests/test_puck_keys.py` | `puck-config.py` on made-up config folders |
+| Launcher | `python3 -I crates/puck-launch/tests/pty_check.py target/debug/puck-launch` | The terminal menu in a pseudo-terminal, with stand-in apps |
+| Launcher in Alacritty | `/usr/bin/dbus-run-session --config-file=tests/support/bus.conf -- /usr/bin/python3 -I crates/puck-launch/tests/alacritty_check.py target/debug/puck-launch target/debug/puck-capture /tmp/pl --flights` | The menu in a real Alacritty in a private headless Umbriel |
+| Visualisers | `/usr/bin/dbus-run-session --config-file=tests/support/bus.conf -- /usr/bin/python3 crates/puck-visuals/tests/alacritty_check.py …` | Each visualiser keeps running in a real Alacritty (arguments in `crates/puck-visuals/README.md`) |
 
 Each prints PASS or FAIL per step. Most need Python's GTK 4 bindings (for the made-up
 windows), plus `wl-clipboard` for some steps.
@@ -90,7 +93,11 @@ checks, the launcher or `puckctl` without it against your own session.
 
 Records every image and the animation in `docs/media/` from made-up content in a
 private headless Umbriel (needs `wf-recorder`, `ffmpeg` and ImageMagick). `--only`
-picks scenes, `--themes` picks Noctalia colour schemes.
+picks scenes, `--themes` picks Noctalia colour schemes. The top bar is Noctalia, run with
+the demo's own settings; its only view of the real machine is read-only network and
+battery status, through `xdg-dbus-proxy`. The terminal runs the launcher with a demo
+list (`--demo` trackers, a made-up Git project and folder); the mini browser shows
+real sites, with their cookie questions answered "reject" in a throwaway profile.
 
 ## Source map
 
@@ -102,6 +109,8 @@ picks scenes, `--themes` picks Noctalia colour schemes.
 | `crates/puck-core/src/layout.rs`, `storage.rs` | Tiles, places, validation; saving with revisions |
 | `crates/puck-core/src/notes.rs` | The notes collection and note cards |
 | `crates/puck-core/src/desktop.rs` | What Puck needs from any compositor |
+| `crates/puck-launch/` | The terminal's app menu; `apps/launcher.toml` is the starting list |
+| `crates/puck-visuals/` | The flight and satellite trackers and ambient visuals (MPL-2.0 files from Cybercenter) |
 | `crates/puck-umbriel/src/` | Umbriel adapter: `lib.rs` (following, retrieval, recovery), `model.rs` (working out state), `dock.rs` (terminal and browser over tiles), `borrow.rs` (using a parked window over PhaseShift), `keys.rs` (key mode), `settings.rs` (settings window) |
 | `ui/shell.qml`, `ui/Bridge.qml` | Quickshell entry point; the socket client |
 | `ui/Dashboard.qml`, `ui/LayoutPlan.js` | PhaseShift and how layouts become pixels |
@@ -122,5 +131,6 @@ picks scenes, `--themes` picks Noctalia colour schemes.
 | `--clipboard on`, `--notifications on`, `--calendar on` | Turn on those features (off by default; the launcher turns them on) |
 | `--previews off` | No parked-window previews |
 | `--browser off` | No mini browser |
+| `--terminal-command CMD` | How the docked terminal starts (the launcher uses Alacritty with `-e puck-launch`) |
 
 `target/debug/puck-service --help` lists them all. `--state-dir PATH` is required.

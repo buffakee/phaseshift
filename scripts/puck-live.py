@@ -54,6 +54,16 @@ INSTALLED = (HERE / 'bin/puck-service').exists()   # the layout scripts/install.
 ROOT = HERE if INSTALLED else HERE.parent
 BIN = ROOT / ('bin' if INSTALLED else 'target/debug')
 SERVICE, PUCKCTL, SPECTRUM = BIN / 'puck-service', BIN / 'puckctl', BIN / 'puck-spectrum'
+LAUNCHER = BIN / 'puck-launch'
+
+
+def terminal_launcher():
+    """The docked terminal opens Puck's app launcher
+    when it is built. Umbriel is given the command as one line, so a folder with a
+    space in its name keeps the plain terminal rather than risk a broken command."""
+    if not LAUNCHER.exists() or ' ' in str(LAUNCHER):
+        return []
+    return ['--terminal-command', f'alacritty --class puck.terminal -e {LAUNCHER}']
 SHELL = ROOT / 'ui/shell.qml'
 # The project folder, for opening source and for messages naming its scripts.
 SOURCE = Path((HERE / 'source-folder').read_text().strip()) if INSTALLED else ROOT
@@ -339,7 +349,7 @@ def main():
              '--desktop', 'umbriel', '--umbriel-socket', str(umbriel_socket()),
              '--clipboard', 'on' if clipboard_on else 'off',
              '--notifications', 'on' if notifications_on else 'off',
-             '--calendar', 'on' if calendar_on else 'off'],
+             '--calendar', 'on' if calendar_on else 'off', *terminal_launcher()],
             stdout=log, stderr=log, stdin=sp.DEVNULL)))
         deadline = time.time() + 8
         following = False

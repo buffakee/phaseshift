@@ -352,7 +352,7 @@ Pane {
     // pointer PhaseShift takes it as soon as the pointer leaves the window, so PhaseShift
     // leaves a see-through, click-through spot where the window is (`borrowHole`;
     // shell.qml cuts it out of what PhaseShift paints and of its input region). A click
-    // anywhere on PhaseShift beside it puts it back among the parked windows 
+    // anywhere on PhaseShift beside it puts it back among the parked windows
     // and does nothing else. Hiding PhaseShift takes it along; it is there again
     // next time.
     readonly property var borrowedWindow: bridge.desktop && bridge.desktop.connected
@@ -659,8 +659,9 @@ Pane {
         // The rest starts right after the columns (the note buttons are a hover menu on
         // each card now, and take no space).
         const left = Math.round(togglesW + g + clipW) + g;
-        // Right column: To-do above the terminal.
-        const rightW = Math.max(200, W * 0.147), rightX = W - rightW;
+        // Right column: To-do above the terminal; wide enough for the terminal to be
+        // comfortable to work in (23 % of the screen, at least 240 px).
+        const rightW = Math.max(240, W * 0.23), rightX = W - rightW;
         const cardH = Math.max(100, H * 0.177);
         const todoH = Math.max(100, H * 0.246);
         putOr("todo", "To-do", rect(rightX, 0, rightW, todoH));

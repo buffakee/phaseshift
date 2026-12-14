@@ -21,6 +21,7 @@ import datetime as dt
 import http.server
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import signal
@@ -32,6 +33,95 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 SERVICE = ROOT / 'target/debug/puck-service'
 PUCKCTL = ROOT / 'target/debug/puckctl'
+LAUNCH = ROOT / 'target/debug/puck-launch'
+
+# The terminal tile runs Puck's app launcher. The demo's list is the starting list with
+# the trackers in their made-up --demo mode (no network, no location), and Git and Files
+# opening made-up folders. The terminal starts the app named in TERMINAL_APP, else
+# the menu.
+DEMO_TERMINAL = '''#!/bin/sh
+cd "$HOME"
+app=$(cat "$HOME/terminal-app" 2>/dev/null)
+if [ -n "$app" ]; then exec LAUNCH --config "$HOME/launcher.toml" --run "$app"; fi
+exec LAUNCH --config "$HOME/launcher.toml"
+'''
+THEME_APPS = ['opencode', 'Flight tracker', 'Satellite tracker', 'Ambient', 'Bonsai', 'Files']
+# Each app's close-up (the terminal tile alone), for the README's terminal apps table.
+APP_IMAGES = {'opencode': 'opencode', 'Flight tracker': 'flights', 'Satellite tracker': 'satellites',
+              'Ambient': 'ambient', 'Bonsai': 'bonsai', 'Files': 'yazi', 'Git': 'lazygit', '': 'menu'}
+DOCUMENTS = {
+    'Recipes/lemon-pasta.md': '# Lemon pasta\n\nServes 2.\n',
+    'Recipes/flatbread.md': '# Flatbread\n\n250 g flour, water, salt.\n',
+    'Trip/itinerary.md': '# Trip\n\nTrain 08:42, platform 3.\n',
+    'Trip/packing.md': '- boots\n- rain jacket\n- charger\n',
+    'Budget 2027.csv': 'Month,Rent,Food\nJanuary,900,310\n',
+    'Talk outline.md': '1. Why a second desk\n2. Parking, not closing\n',
+    'garden-club-letter.txt': 'Dear neighbours,\n\nThe community garden opens again on Saturday.\n',
+}
+
+
+def demo_project(base, env):
+    """A small made-up Git project for lazygit and opencode, with a few commits."""
+    project = base / 'demo-project'
+    (project / 'src').mkdir(parents=True)
+    git_env = dict(env, GIT_AUTHOR_NAME='Demo', GIT_AUTHOR_EMAIL='demo@example.org',
+                   GIT_COMMITTER_NAME='Demo', GIT_COMMITTER_EMAIL='demo@example.org',
+                   GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')
+    git = lambda *a, day=1: sp.run(['git', '-C', str(project), *a], env=dict(
+        git_env, GIT_AUTHOR_DATE=f'2026-12-{day:02d}T10:00:00', GIT_COMMITTER_DATE=f'2026-12-{day:02d}T10:00:00'),
+        check=True, capture_output=True)
+    git('init', '-q', '-b', 'main')
+    steps = [
+        ('README.md', '# Garden planner\n\nPlan what to sow, and when.\n', 'Start the garden planner'),
+        ('src/plants.py', 'PLANTS = ["basil", "tomato", "lettuce"]\n', 'List the first plants'),
+        ('src/calendar.py', 'def sow_month(plant):\n    return {"basil": 4, "tomato": 3}.get(plant)\n',
+         'Add sowing months'),
+        ('src/plants.py', 'PLANTS = ["basil", "tomato", "lettuce", "beans"]\n', 'Add beans'),
+    ]
+    for day, (name, text, message) in enumerate(steps, start=2):
+        (project / name).write_text(text)
+        git('add', name, day=day)
+        git('commit', '-q', '-m', message, day=day)
+    (project / 'src/calendar.py').write_text(
+        'def sow_month(plant):\n    return {"basil": 4, "tomato": 3, "beans": 5}.get(plant)\n')
+    (project / 'NOTES.md').write_text('Ideas: a frost warning.\n')
+
+
+# lazygit shows its "breaking changes" notice once per new version it sees.
+LAZYGIT_VERSION = next((part.split('=', 1)[1] for part in sp.run(
+    ['lazygit', '--version'], capture_output=True, text=True).stdout.split(', ')
+    if part.startswith('version=')), '0') if shutil.which('lazygit') else '0'
+
+
+def demo_launcher(base):
+    text = (ROOT / 'crates/puck-launch/apps/launcher.toml').read_text()
+    for a, b in [('command = ["puck-flights"]', 'command = ["puck-flights", "--demo"]'),
+                 ('command = ["puck-satellites"]', 'command = ["puck-satellites", "--demo"]'),
+                 ('command = ["lazygit"]', 'command = ["lazygit", "-p", "~/demo-project"]'),
+                 ('command = ["cbonsai", "--live", "--infinite"]',
+                  # (started once the window has its tile's size: cbonsai draws for the size it starts at)
+                  'command = ["sh", "-c", "sleep 2; exec cbonsai --live --infinite --seed 3 --life 40"]'),
+                 ('command = ["yazi"]', 'command = ["yazi", "~/Documents/Recipes"]'),
+                 ('command = ["opencode"]', 'command = ["opencode", "~/demo-project"]')]:
+        assert a in text, a
+        text = text.replace(a, b)
+    (base / 'launcher.toml').write_text(text)
+    # yazi's file icons need a Nerd Font, which a stock desktop does not have: plain names.
+    (base / 'config/yazi').mkdir(parents=True, exist_ok=True)
+    (base / 'config/yazi/theme.toml').write_text(
+        '[icon]\nglobs = []\ndirs = []\nfiles = []\nexts = []\nconds = []\n')
+    # lazygit: its first-run message already seen, and no command log.
+    for folder in ('config/lazygit', 'state/lazygit'):
+        (base / folder).mkdir(parents=True, exist_ok=True)
+        (base / folder / 'state.yml').write_text('startuppopupversion: 99\nlastversion: ' + LAZYGIT_VERSION + '\n')
+    (base / 'config/lazygit/config.yml').write_text('gui:\n  showCommandLog: false\nupdate:\n  method: never\n')
+    for name, body in DOCUMENTS.items():
+        (base / 'Documents' / name).parent.mkdir(parents=True, exist_ok=True)
+        (base / 'Documents' / name).write_text(body)
+    script = base / 'demo-terminal.sh'
+    script.write_text(DEMO_TERMINAL.replace('LAUNCH', str(LAUNCH)))
+    script.chmod(0o755)
+    return script
 SHELL = ROOT / 'ui/shell.qml'
 HOME = Path.home()
 PALETTE_DIRS = [HOME / '.config/noctalia/palettes', HOME / '.local/state/noctalia/community-palettes']
@@ -54,15 +144,29 @@ NOTIFICATIONS = [('Calendar', 'Design review in 15 minutes', 'Room 2 · with Ada
 
 APP = '''import gi, sys
 gi.require_version('Gtk', '4.0')
-from gi.repository import Gtk
-name, title, width, height, text = sys.argv[1:6]
+from gi.repository import Gtk, GLib
+import os
+name, title, width, height, text, typing = sys.argv[1:7]
 app = Gtk.Application(application_id='org.example.Demo' + name)
 def activate(app):
     win = Gtk.ApplicationWindow(application=app, title=title)
     win.set_default_size(int(width), int(height))
-    view = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD,
+    view = Gtk.TextView(editable=True, cursor_visible=True, wrap_mode=Gtk.WrapMode.WORD,
                         left_margin=28, right_margin=28, top_margin=24)
-    view.get_buffer().set_text(text.replace('|', '\\n'))
+    buffer = view.get_buffer()
+    buffer.set_text(text.replace('|', '\\n'))
+    buffer.place_cursor(buffer.get_end_iter())
+    queue = []
+    def tick():
+        # Text to type arrives as a file; it is typed like a person would, then removed.
+        if not queue and os.path.exists(typing):
+            queue.extend(open(typing).read().replace('|', '\\n'))
+            os.remove(typing)
+        if queue:
+            buffer.insert(buffer.get_end_iter(), queue.pop(0))
+            buffer.place_cursor(buffer.get_end_iter())
+        return True
+    GLib.timeout_add(70, tick)
     win.set_child(view)
     win.present()
 app.connect('activate', activate)
@@ -301,6 +405,96 @@ def to_palette(scheme):
     }
 
 
+# Noctalia's top bar in the demo desktop, laid out like the author's: control centre,
+# taskbar and audio visualiser on the left; the Umbriel companion, network, battery and
+# session on the right. Only the bar's layout and look are set here; everything that
+# would hold or show someone's data (location, calendars, clipboard and notification
+# history, wallpapers, plugins' settings) is left at Noctalia's empty defaults or off,
+# and the setup wizard, notifications daemon, clipboard, polkit agent, wallpaper and
+# desktop widgets are off so they don't compete with the demo's own.
+NOCTALIA_CONFIG = """[bar]
+order = ["default"]
+
+[bar.default]
+background_opacity = 1.0
+border_width = 2.0
+capsule_thickness = 0.55
+end = ["umbriel-companion", "network", "battery", "session"]
+margin_edge = 3
+margin_ends = 3
+radius = 0
+start = ["control-center", "taskbar", "audio_visualizer"]
+widget_spacing = 14
+compositor_blur = false
+
+[widget.audio_visualizer]
+color_2 = "tertiary"
+
+[widget.battery]
+show_label = false
+
+[widget.network]
+show_label = false
+
+[widget.taskbar]
+colorize_icons = false
+group_by_workspace = true
+prefer_symbolic_icons = false
+workspace_label_placement = "inside"
+
+[widget.umbriel-companion]
+type = "noctalia/umbriel-companion:bar"
+
+[plugins]
+enabled = ["noctalia/umbriel-companion"]
+
+[theme]
+mode = "dark"
+source = "custom"
+custom_palette = "PALETTE"
+sync_color_scheme = false
+
+[theme.templates]
+builtin_ids = []
+community_ids = []
+
+[shell]
+setup_wizard_enabled = false
+polkit_agent = false
+clipboard_enabled = false
+
+[notification]
+enable_daemon = false
+
+[wallpaper]
+enabled = false
+
+[desktop_widgets]
+enabled = false
+"""
+NOCTALIA_PLUGIN = Path.home() / '.local/state/noctalia/plugins/materialized/official/umbriel-companion'
+
+
+def find_scheme_path(name):
+    for folder in PALETTE_DIRS:
+        for path in sorted(folder.glob('*.json')) if folder.exists() else []:
+            if path.stem.replace('%20', ' ').lower().removeprefix('oma ') == name.lower():
+                return path
+    return None
+
+
+def noctalia_bar(base, theme):
+    """Writes the demo bar's settings for one colour scheme; Noctalia reloads them."""
+    folder = base / 'config/noctalia'
+    (folder / 'palettes').mkdir(parents=True, exist_ok=True)
+    source = find_scheme_path(theme)
+    palette = 'Noctalia'
+    if source:
+        palette = source.stem.replace('%20', ' ')
+        shutil.copy(source, folder / 'palettes' / source.name)
+    (folder / 'demo-bar.toml').write_text(NOCTALIA_CONFIG.replace('PALETTE', palette))
+
+
 def find_scheme(name):
     for folder in PALETTE_DIRS:
         for path in sorted(folder.glob('*.json')) if folder.exists() else []:
@@ -309,6 +503,178 @@ def find_scheme(name):
                 data = json.loads(path.read_text())
                 return data.get('dark') or data
     return None
+
+
+def scheme_path(name):
+    for folder in PALETTE_DIRS:
+        for path in sorted(folder.glob('*.json')) if folder.exists() else []:
+            if path.stem.replace('%20', ' ').lower().removeprefix('oma ') == name.lower():
+                return path
+    return None
+
+
+ALACRITTY_TEMPLATE = Path('/usr/share/noctalia/assets/templates/alacritty/alacritty.toml')
+
+# The docked terminal's own settings in the private home, like a themed desktop's: the
+# colours are a file that Noctalia renders from the colour scheme, imported here.
+ALACRITTY_CONFIG = """[general]
+import = ["THEME"]
+live_config_reload = true
+
+[window]
+padding = { x = 10, y = 8 }
+"""
+
+# fastfetch as shown in the docked terminal: colours by terminal palette name, so it
+# follows the theme. No user, machine or hardware names: only made-up or general lines.
+FASTFETCH_CONFIG = {
+    'logo': {'type': 'builtin', 'source': 'Fedora_small', 'position': 'top',
+             'color': {'1': 'blue', '2': 'cyan'}},
+    'display': {'color': {'keys': 'blue', 'title': 'blue'}, 'separator': '  '},
+    'modules': [
+        {'type': 'custom', 'format': '{#1;34}demo{#0}@{#1;34}phaseshift'},
+        'separator',
+        {'type': 'os', 'key': 'os', 'format': '{name} {version-id}'},
+        {'type': 'custom', 'key': 'kernel', 'format': 'Linux ' + platform.release().split('-')[0]},
+        {'type': 'custom', 'key': 'wm', 'format': 'Umbriel'},
+        {'type': 'custom', 'key': 'shell', 'format': 'bash'},
+        {'type': 'custom', 'key': 'term', 'format': 'Alacritty'},
+        {'type': 'custom', 'key': 'theme', 'format': 'Noctalia'},
+        'break',
+        {'type': 'colors', 'symbol': 'circle'},
+    ],
+}
+
+
+# Real websites for the Mini browser, one per image. Sites in some countries open
+# behind a cookie wall or a banner; prepare_browser answers those once, in the demo's
+# own throwaway profile, the way a visitor would (always the "reject" choice).
+SITES = {
+    'github': 'https://github.com/',
+    'youtube': 'https://www.youtube.com/',
+    'google': 'https://www.google.com/',
+}
+THEME_SITES = ['youtube', 'google', 'github', 'youtube', 'google', 'github']
+DISMISS_JS = r"""(() => {
+  const words = /^(reject all|reject non-essential|close|dismiss|maybe later|no thanks)$/i;
+  let n = 0;
+  for (const b of document.querySelectorAll('button, [role=button], a.close, .close-button')) {
+    const label = (b.innerText || b.getAttribute('aria-label') || '').trim();
+    if (words.test(label) && b.offsetParent !== null) { b.click(); ++n; }
+  }
+  return n;
+})()"""
+
+
+def prepare_browser(profile, env):
+    """Opens the demo's Mini browser profile once in a hidden Chromium, answers each
+    site's cookie question with "reject", closes banners, and quits, so the choices
+    are saved in the profile Puck then uses. Talks to Chromium over its DevTools pipe."""
+    profile.mkdir(parents=True, exist_ok=True)
+    import fcntl
+
+    def high(fd):       # clear of 3 and 4, which Chromium's ends are moved to below
+        moved = fcntl.fcntl(fd, fcntl.F_DUPFD, 10)
+        os.close(fd)
+        return moved
+    to_chrome, from_us = map(high, os.pipe())
+    to_us, from_chrome = map(high, os.pipe())
+
+    def fds():
+        os.dup2(to_chrome, 3)
+        os.dup2(from_chrome, 4)
+        os.set_inheritable(3, True)
+        os.set_inheritable(4, True)
+    chrome = sp.Popen(['/usr/bin/chromium-browser', '--headless=new', f'--user-data-dir={profile}',
+                       '--profile-directory=PuckMiniBrowser', '--remote-debugging-pipe',
+                       '--no-first-run', '--no-default-browser-check', '--window-size=1040,560',
+                       'about:blank'],
+                      env={k: v for k, v in env.items() if k != 'WAYLAND_DISPLAY'},
+                      close_fds=False, preexec_fn=fds,     # (closing would undo fds())
+                      stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    os.close(to_chrome)
+    os.close(from_chrome)
+    out, buffer, counter = os.fdopen(from_us, 'wb'), b'', [0]
+
+    def call(method, params=None, session=None, timeout=30):
+        nonlocal buffer
+        counter[0] += 1
+        message = {'id': counter[0], 'method': method, 'params': params or {}}
+        if session:
+            message['sessionId'] = session
+        out.write(json.dumps(message).encode() + b'\0')
+        out.flush()
+        end = time.time() + timeout
+        while time.time() < end:
+            while b'\0' in buffer:
+                raw, buffer = buffer.split(b'\0', 1)
+                reply = json.loads(raw)
+                if reply.get('id') == counter[0]:
+                    return reply.get('result', reply.get('error'))
+            import select
+            if select.select([to_us], [], [], 1)[0]:
+                chunk = os.read(to_us, 65536)
+                if not chunk:
+                    return None
+                buffer += chunk
+        return None
+    try:
+        targets = call('Target.getTargets')
+        assert targets, 'Chromium did not answer on its DevTools pipe'
+        page = next(t['targetId'] for t in targets['targetInfos'] if t['type'] == 'page')
+        session = call('Target.attachToTarget', {'targetId': page, 'flatten': True})['sessionId']
+        for name, url in SITES.items():
+            call('Page.navigate', {'url': url}, session)
+            time.sleep(6)
+            clicked = 0
+            for attempt in range(10):     # a slow page shows its question late
+                result = call('Runtime.evaluate', {'expression': DISMISS_JS, 'returnByValue': True}, session) or {}
+                clicked += (result.get('result') or {}).get('value') or 0
+                time.sleep(2)
+                if clicked and attempt >= 2:
+                    break
+            print('prepared', name, 'buttons pressed:', clicked, flush=True)
+        call('Browser.close')
+    except Exception as error:      # the images still come out, perhaps with a banner
+        print('preparing the browser failed:', error, flush=True)
+    finally:
+        try:
+            chrome.wait(timeout=15)
+        except sp.TimeoutExpired:
+            chrome.kill()
+        out.close()
+        os.close(to_us)
+        # Chromium's helper processes can outlive it for a moment; Puck will not start a
+        # browser on a profile another Chromium still holds. Only this demo's own
+        # profile folder is matched.
+        for _ in range(30):
+            left = sp.run(['pgrep', '-f', f'--user-data-dir={profile}'], capture_output=True, text=True).stdout.split()
+            if not left:
+                break
+            if _ == 10:
+                for pid in left:
+                    try:
+                        os.kill(int(pid), signal.SIGTERM)
+                    except OSError:
+                        pass
+            time.sleep(.5)
+        print('browser profile free:', not left, flush=True)
+
+
+def terminal_colours(base, env, name):
+    """Render Noctalia's Alacritty template from the scheme `name` into the private home."""
+    path = scheme_path(name)
+    if not path or not ALACRITTY_TEMPLATE.exists():
+        return False
+    target = base / 'config/alacritty/themes/noctalia.toml'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fresh = target.with_suffix('.new')
+    sp.run(['/usr/bin/noctalia', 'theme', '--theme-json', str(path), '--dark',
+            '-r', f'{ALACRITTY_TEMPLATE}:{fresh}'], env=env, capture_output=True, timeout=30)
+    if not fresh.exists():
+        return False
+    fresh.replace(target)       # one change, so Alacritty reloads once
+    return True
 
 
 def wait_for(get, predicate, timeout=8, interval=.15):
@@ -373,9 +739,15 @@ def main():
         (base / 'notify.py').write_text(NOTIFY_SERVER)
         (base / 'config.toml').write_text(config(width, height))
         # The docked terminal's prompt: no user or machine name.
-        (base / '.bashrc').write_text("PS1='\\[\\e[1;32m\\]~\\[\\e[0m\\] $ '\nclear\n")
+        (base / 'config/alacritty').mkdir(parents=True)
+        (base / 'config/alacritty/alacritty.toml').write_text(
+            ALACRITTY_CONFIG.replace('THEME', str(base / 'config/alacritty/themes/noctalia.toml')))
+        (base / 'config/fastfetch').mkdir(parents=True)
+        (base / 'config/fastfetch/config.jsonc').write_text(json.dumps(FASTFETCH_CONFIG, indent=1))
+        (base / '.bashrc').write_text("PS1='\\[\\e[1;34m\\]~\\[\\e[0m\\] $ '\nclear\nfastfetch\n")
         state = base / 'puck-state'
         puck_socket = run / 'puck' / 'demo.sock'
+        terminal_script = demo_launcher(base)
         env = {k: v for k, v in os.environ.items() if k not in (
             'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'DISPLAY', 'UMBRIEL_SOCKET', 'NIRI_SOCKET', 'PUCK_SOCKET',
             'PUCK_STATE_DIR', 'QS_CONFIG_PATH', 'QS_CONFIG_NAME', 'QT_QPA_PLATFORM', 'INVOCATION_ID',
@@ -384,7 +756,7 @@ def main():
                    XDG_STATE_HOME=str(base / 'state'), XDG_CACHE_HOME=str(base / 'cache'),
                    XDG_RUNTIME_DIR=str(run), WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='1',
                    WLR_RENDERER='gles2', LIBGL_ALWAYS_SOFTWARE='1', GTK_A11Y='none', GIO_USE_VFS='local',
-                   GTK_USE_PORTAL='0', NO_COLOR='1', SHELL='/bin/bash', USER='demo', LOGNAME='demo')
+                   GTK_USE_PORTAL='0', SHELL='/bin/bash', USER='demo', LOGNAME='demo')
         processes = []
         logs = (base / 'logs.txt').open('w')
         pages = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Pages)
@@ -403,26 +775,64 @@ def main():
             assert sock, 'the private Umbriel did not start'
             env['UMBRIEL_SOCKET'] = str(sock[0])
             env['WAYLAND_DISPLAY'] = sock[0].name.removeprefix('umbriel-').removesuffix('.sock')
+            terminal_colours(base, env, 'Noctalia')
+            prepare_browser(profile, env)
             start(['/usr/bin/python3', str(base / 'notify.py')])
             wall, cover = make_art(base, width, height)
             (base / 'player.py').write_text(PLAYER)
             start(['/usr/bin/python3', str(base / 'player.py'), str(cover)])
             (base / 'wallpaper.qml').write_text(WALLPAPER_QML.replace('WALLPAPER', str(wall)))
             start(['/usr/bin/quickshell', '-p', str(base / 'wallpaper.qml')], dict(env, QT_QPA_PLATFORM='wayland'))
+            # The top bar (Noctalia), with the demo's own settings and the public Umbriel
+            # companion plugin's code (nothing of its settings or data).
+            noctalia_bar(base, 'Noctalia')
+            if NOCTALIA_PLUGIN.exists():
+                shutil.copytree(NOCTALIA_PLUGIN, base / 'state/noctalia/plugins/materialized/official/umbriel-companion')
+            # Its system bus is a filtered, read-only view: the network and battery status
+            # for the bar's icons, and nothing else (no Bluetooth agent, no changes to the
+            # real machine's settings).
+            system_view = run / 'system-bus-view'
+            readonly = []
+            for name, calls in (('org.freedesktop.NetworkManager', ['org.freedesktop.NetworkManager.GetDevices',
+                                                                    'org.freedesktop.NetworkManager.GetAllDevices']),
+                                ('org.freedesktop.UPower', ['org.freedesktop.UPower.EnumerateDevices',
+                                                            'org.freedesktop.UPower.GetDisplayDevice'])):
+                for call in ['org.freedesktop.DBus.Properties.Get', 'org.freedesktop.DBus.Properties.GetAll',
+                             'org.freedesktop.DBus.Introspectable.Introspect',
+                             'org.freedesktop.DBus.ObjectManager.GetManagedObjects', *calls]:
+                    readonly.append(f'--call={name}={call}@/*')
+                readonly.append(f'--broadcast={name}=*@/*')
+            start(['/usr/bin/xdg-dbus-proxy', 'unix:path=/run/dbus/system_bus_socket', str(system_view),
+                   '--filter', *readonly])
+            wait_for(system_view.exists, bool, timeout=5)
+            start(['/usr/bin/noctalia'], dict(env, DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={system_view}'))
             time.sleep(2)
 
             def msg(*a, settle=.4):
                 sp.run(['/usr/bin/umbriel', 'msg', *map(str, a)], env=env, capture_output=True, timeout=10)
                 time.sleep(settle)
 
+            def show_site(name, wait=6):
+                """Opens one of SITES in the Mini browser, waiting for Chromium to start."""
+                went = {}
+                for _ in range(30):
+                    went = puckctl('browser_go', {'address': SITES[name]})
+                    if not went.get('error'):
+                        time.sleep(wait)
+                        return
+                    time.sleep(1)
+                print('the Mini browser did not open', name, went, (puckctl('snapshot').get('browser')), flush=True)
+
             def windows():
                 p = sp.run(['/usr/bin/umbriel', 'windows', '--json'], env=env, capture_output=True, text=True)
                 return json.loads(p.stdout) if p.returncode == 0 else []
 
+            demo_project(base, env)
             service_env = {k: v for k, v in env.items() if k != 'UMBRIEL_SOCKET'}
             start([str(SERVICE), '--state-dir', str(state), '--socket', str(puck_socket), '--desktop', 'umbriel',
                    '--umbriel-socket', str(sock[0]), '--clipboard', 'on', '--calendar', 'on',
-                   '--calendar-config', str(state / 'calendars.json'), '--notifications', 'on'], service_env)
+                   '--calendar-config', str(state / 'calendars.json'), '--notifications', 'on',
+                   '--terminal-command', f'alacritty --class puck.terminal -e {terminal_script}'], service_env)
             wait_for(puck_socket.exists, bool, timeout=8)
 
             def puckctl(method, params=None):
@@ -475,7 +885,8 @@ def main():
 
             def spawn(name):
                 title, w, h, text = APPS[name]
-                start(['/usr/bin/python3', str(base / 'app.py'), name, title, str(w), str(h), text])
+                start(['/usr/bin/python3', str(base / 'app.py'), name, title, str(w), str(h), text,
+                       str(base / f'type-{name}.txt')])
                 found = wait_for(lambda: [x for x in windows() if x.get('title') == title], bool, timeout=10)
                 time.sleep(.4)
                 return found[-1]['id']
@@ -532,6 +943,36 @@ def main():
                 return any(w.get('title') == 'Puck' and w.get('scratchpad') == 'puck'
                            and w.get('scratchpad_visible', w.get('visible', False)) for w in windows())
 
+            def terminal_app(name, wait=5):
+                """Restarts the docked terminal with one of the launcher's apps ('' for the
+                menu): the terminal is closed, and PhaseShift opens it again when it shows."""
+                (base / 'terminal-app').write_text(name)
+                for w in windows():
+                    if w.get('app_id') == 'puck.terminal' and w.get('pid'):
+                        try:
+                            os.kill(int(w['pid']), signal.SIGTERM)
+                        except OSError:
+                            pass
+                time.sleep(1.5)
+                if puck_visible():
+                    msg('scratchpad-toggle', 'puck', settle=1)
+                msg('scratchpad-toggle', 'puck', settle=1.5)
+                time.sleep(wait)
+
+            def crop_terminal(source, app):
+                """The terminal tile cut out of an image just taken: OUT/06-app-NAME.png."""
+                image = out / f'{source}.png'
+                rect = json.loads(ipc('itemRect', 'tile_terminal') or 'null')
+                if not image.exists() or not rect:
+                    return
+                x, y, w, h = (round(rect[k]) for k in ('x', 'y', 'width', 'height'))
+                # The rectangle is inside PhaseShift's window, which starts below the bar.
+                window = next((w_ for w_ in windows() if w_.get('title') == 'Puck'), {})
+                x, y = x + int(window.get('x', 0)), y + int(window.get('y', 0))
+                sp.run(['magick', str(image), '-crop', f'{w}x{h}+{x}+{y}', '+repage',
+                        str(out / f'06-app-{APP_IMAGES[app]}.png')], check=False)
+                print('wrote', out / f'06-app-{APP_IMAGES[app]}.png', flush=True)
+
             def ipc_focus_target():
                 puck = [w for w in windows() if w.get('title') == 'Puck']
                 return puck[0]['id'] if puck else ''
@@ -547,24 +988,53 @@ def main():
             # does not show through PhaseShift's see-through parts.
             msg('window-move-to-workspace-silent', 'letter', '--create', settle=.6)
             msg('scratchpad-toggle', 'puck', settle=1)
-            puckctl('browser_go', {'address': site + '/guide'})
-            time.sleep(4)
+            # GitHub's home page in the Mini browser, once Chromium is up (it starts when
+            # PhaseShift first docks it).
+            show_site('github')
             still('01-phaseshift-noctalia', settle=4)
+            if not only or '01-phaseshift-noctalia' in only:
+                crop_terminal('01-phaseshift-noctalia', '')
 
             # --- Themes from the installed Noctalia colour schemes.
             theme_file = base / 'state/noctalia/application-themes/palette.json'
             theme_file.parent.mkdir(parents=True, exist_ok=True)
-            for theme in [t.strip() for t in args.themes.split(',') if t.strip()]:
+            for i, theme in enumerate([t.strip() for t in args.themes.split(',') if t.strip()]):
                 scheme = find_scheme(theme)
                 if not scheme:
                     print('no installed scheme called', theme, flush=True)
                     continue
                 theme_file.write_text(json.dumps(to_palette(scheme)))
+                terminal_colours(base, env, theme)
+                noctalia_bar(base, theme)
+                show_site(THEME_SITES[i % len(THEME_SITES)])
+                if not only or ('02-theme-' + theme.lower().replace(' ', '-')) in only:
+                    app = THEME_APPS[i % len(THEME_APPS)]
+                    terminal_app(app, wait=25 if app == 'Bonsai' else 8)   # the tree grows slowly
                 still('02-theme-' + theme.lower().replace(' ', '-'), settle=3)
+                if not only or ('02-theme-' + theme.lower().replace(' ', '-')) in only:
+                    crop_terminal('02-theme-' + theme.lower().replace(' ', '-'), THEME_APPS[i % len(THEME_APPS)])
             theme_file.unlink(missing_ok=True)
+            if not only or any(n.startswith('02-') for n in only):
+                terminal_app('')
+            terminal_colours(base, env, 'Noctalia')
+            noctalia_bar(base, 'Noctalia')
             time.sleep(2)
 
-            # --- Settings window, each tab.
+            # --- Quick use: Alt+click a parked window to work in it over PhaseShift.
+            recipe = next((w['id'] for w in puckctl('list_parked').get('parked') or []
+                           if w.get('title', '').startswith('Lemon pasta')), None)
+            if recipe and (not only or '05-quick-use' in only):
+                puckctl('borrow', {'window': recipe})
+                time.sleep(1.5)
+                (base / 'type-Recipe.txt').write_text('||Tip: a handful of basil at the end.')
+                time.sleep(4.5)
+                still('05-quick-use', settle=1)
+                puckctl('return_borrowed')
+                time.sleep(2)
+
+            # --- Settings window, each tab, with the plain shell (and fastfetch) in the terminal.
+            if not only or any(n.startswith('03-') for n in only):
+                terminal_app('Shell')
             ipc('settingsTab', '0')
             sp.run(['/usr/bin/quickshell', 'ipc', '-p', str(SHELL), 'call', 'puck', 'settings'], env=ui_env,
                    capture_output=True, timeout=10)
@@ -577,6 +1047,7 @@ def main():
             # --- An animation: summon, bring a parked window back, park it again, summon.
             # Each step is captioned; the captions' times are kept beside the recording.
             if not only or 'demo' in only:
+                terminal_app('')                                     # the launcher's menu
                 msg('scratchpad-toggle', 'puck', settle=1.5)        # hide
                 msg('workspace-switch', 'letter', settle=.8)
                 msg('window-focus', copier)
@@ -602,9 +1073,17 @@ def main():
                 step('Alt+E: PhaseShift slides over everything', 3.5,
                      lambda: msg('scratchpad-toggle', 'puck', settle=0))
                 parked = puckctl('list_parked').get('parked') or []
+                recipe = next((w['id'] for w in parked if w.get('title', '').startswith('Lemon pasta')), None)
+                if recipe:
+                    step('Alt+click a parked window: quick work, right over PhaseShift', 2.5,
+                         lambda: puckctl('borrow', {'window': recipe}))
+                    step('Type, check, copy: it is the real app', 4,
+                         lambda: (base / 'type-Recipe.txt').write_text('||Serve with basil.'))
+                    step('Click beside it: back with the parked windows', 2.5,
+                         lambda: puckctl('return_borrowed'))
                 if parked:
-                    step('Click a parked window: it comes back where it was', 3,
-                         lambda: puckctl('retrieve', {'window': parked[0]['id']}))
+                    step('Click a parked window: it comes back to your workspace', 3,
+                         lambda: puckctl('retrieve', {'window': parked[-1]['id']}))
                     step('Alt+Shift+E: park it again (it keeps running)', 2.5, park)
                 step('Alt+E again: it waits in PhaseShift, with a live preview', 4,
                      lambda: msg('scratchpad-toggle', 'puck', settle=0))
@@ -689,11 +1168,14 @@ def main():
                                      if m['kind'] == 'notes')
                     revision = (puckctl('snapshot').get('dashboard') or {}).get('revision')
                     puckctl('set_notes_count', {'revision': revision, 'module': note_tile['id'], 'count': 3})
+                    show_site('youtube')
+                    terminal_app('Git', wait=6)
                     arrange('workbench', {
                         'notes': (0, 0, .5, .24), 'todo': (.5, 0, .72, .24), 'clipboard': (.72, 0, 1, .24),
                         'terminal': (0, .24, .45, .76), 'mini_browser': (.45, .24, 1, .76),
                         'parked_windows': (0, .76, .6, 1), 'calculator': (.6, .76, .78, 1),
                         'system_monitor': (.78, .76, .88, 1), 'system_toggles': (.88, .76, 1, 1)})
+                    crop_terminal('04-layout-workbench', 'Git')
 
         finally:
             for p in reversed(processes):

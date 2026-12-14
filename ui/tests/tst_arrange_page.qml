@@ -224,17 +224,18 @@ TestCase {
         compare(rect(o.d.layoutInfo.tiles, "terminal"), term);
         compare(rect(o.d.layoutInfo.tiles, "parked_windows"), parked);
         // With Shift held, the parked windows' edge follows.
-        drag(o.p, findChild(findChild(o.p, "arrangeTile_terminal"), "edge_left"), -40, 0, Qt.ShiftModifier);
+        // (A small step: the note cards above the To-do are near their smallest width.)
+        drag(o.p, findChild(findChild(o.p, "arrangeTile_terminal"), "edge_left"), -16, 0, Qt.ShiftModifier);
         const wider = rect(o.d.layoutInfo.tiles, "terminal");
-        verify(wider[2] > term[2] + 30);
-        verify(rect(o.d.layoutInfo.tiles, "parked_windows")[2] < parked[2] - 30);
+        verify(wider[2] > term[2] + 10);
+        verify(rect(o.d.layoutInfo.tiles, "parked_windows")[2] < parked[2] - 10);
         compare(wider[0] + wider[2], term[0] + term[2], "its far side stays");
         checkValid(o.d.layoutInfo);
         mouseClick(findChild(o.p, "arrangeUndo"));
         compare(JSON.stringify(o.d.layoutInfo.tiles), before);
         compare(o.d.layoutInfo.own, false, "back to following Puck's layout");
         compare(findChild(o.p, "arrangeUndo").enabled, false);
-        drag(o.p, findChild(findChild(o.p, "arrangeTile_terminal"), "edge_left"), -40, 0, Qt.ShiftModifier);
+        drag(o.p, findChild(findChild(o.p, "arrangeTile_terminal"), "edge_left"), -16, 0, Qt.ShiftModifier);
         mouseClick(findChild(o.p, "arrangeReset"));
         compare(JSON.stringify(o.d.layoutInfo.tiles), before);
         mouseClick(findChild(o.p, "arrangeUndo"));

@@ -20,6 +20,10 @@ user's instructions; if the two conflict, ask your user.
   requests; it keeps no state of its own beyond unsaved drafts.
 - `crates/puck-core`: layout, notes and storage, with no desktop code.
 - `crates/puck-umbriel`: the only code that talks to the Umbriel compositor.
+- `crates/puck-launch`: the app menu inside the docked terminal.
+- `crates/puck-visuals`: the terminal visualisers (flight and satellite trackers,
+  ambient). Its files come from Cybercenter and stay under MPL-2.0, each with its
+  licence header; keep those headers and say in them what you changed.
 - `deploy/umbriel/puck-config.py`: installs and removes Puck's part of the user's
   Umbriel configuration. `scripts/install.py`: installs Puck itself.
 

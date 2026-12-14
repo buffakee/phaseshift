@@ -66,6 +66,9 @@ impl Docked {
 /// Alacritty's own setting says. Only this terminal gets these; the user's own
 /// Alacritty settings are untouched. Applied when it starts: a change takes effect at
 /// its next start.
+///
+/// A command with ` -e ` (Alacritty runs a program, such as Puck's launcher)
+/// gets these options before it: everything after `-e` belongs to that program.
 pub(crate) fn terminal_command(base: &str, look: TerminalLook) -> String {
     if !base
         .split_whitespace()
@@ -74,6 +77,7 @@ pub(crate) fn terminal_command(base: &str, look: TerminalLook) -> String {
     {
         return base.to_string();
     }
+    let (base, program) = base.find(" -e ").map_or((base, ""), |i| base.split_at(i));
     let mut command = base.to_string();
     if let Some(o) = look.opacity.filter(|o| o.is_finite()) {
         command += &format!(
@@ -88,7 +92,7 @@ pub(crate) fn terminal_command(base: &str, look: TerminalLook) -> String {
             (size.clamp(4.0, 72.0) * 100.0).round() / 100.0
         );
     }
-    command
+    command + program
 }
 
 pub(crate) fn dock(inner: &Inner, area: Option<Area>, which: Docked) -> Result<TerminalDock> {
@@ -354,5 +358,26 @@ mod tests {
             )
         );
         assert_eq!(terminal_command(base, look(None, Some(f64::NAN))), base);
+    }
+
+    #[test]
+    fn options_go_before_the_program_alacritty_runs() {
+        // The launcher runs inside the docked Alacritty; its look is Alacritty's.
+        let base = "alacritty --class puck.terminal -e /lib/puck/bin/puck-launch";
+        let look = TerminalLook {
+            opacity: Some(0.85),
+            font_size: Some(12.0),
+        };
+        assert_eq!(
+            terminal_command(base, look),
+            "alacritty --class puck.terminal -o window.opacity=0.85 \
+             -o colors.transparent_background_colors=true -o font.size=12 \
+             -e /lib/puck/bin/puck-launch"
+        );
+        let plain = TerminalLook {
+            opacity: None,
+            font_size: None,
+        };
+        assert_eq!(terminal_command(base, plain), base);
     }
 }

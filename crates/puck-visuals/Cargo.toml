@@ -1,0 +1,20 @@
+[package]
+name = "puck-visuals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Most files are copied from Cybercenter (https://github.com/masterhej/cybercenter,
+# commit 6ac7154) and stay under its licence, file by file.
+license = "MPL-2.0"
+
+# Standalone terminal visualisers for Puck's launcher: puck-flights (live aircraft),
+# and, next, puck-satellites and puck-ambient. See README.md.
+[dependencies]
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }
+crossterm = "=0.29.0"
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sgp4 = "=2.4.0"
+rustix = { version = "=1.1.5", features = ["param", "fs"] }
+signal-hook = "0.3"

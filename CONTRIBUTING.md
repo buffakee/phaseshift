@@ -34,4 +34,5 @@ still responsible for understanding and testing the change. AI agents should rea
 ## Licence
 
 By contributing you agree that your contribution is licensed under the project's
-licence, GPL-3.0-only.
+licence, GPL-3.0-only. Changes to files in `crates/puck-visuals` that came from
+Cybercenter stay under their own licence, MPL-2.0.

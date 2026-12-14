@@ -487,6 +487,19 @@ fn run() -> Result<()> {
         config.borrow_marker = Some(puck_service::borrow_marker_path(&socket));
         // PhaseShift's own key set while it shows and its border.
         config.phaseshift_keys = true;
+        // Escape puts a window in use over PhaseShift back: `puckctl`, next to this
+        // program, asks this service.
+        config.return_command = std::env::current_exe()
+            .ok()
+            .map(|exe| exe.with_file_name("puckctl"))
+            .filter(|puckctl| puckctl.exists())
+            .map(|puckctl| {
+                format!(
+                    "{} --socket {} return_borrowed",
+                    shell_quote(&puckctl.to_string_lossy()),
+                    shell_quote(&socket.to_string_lossy())
+                )
+            });
         config
     });
     let shared = Arc::new(Shared {
@@ -529,4 +542,9 @@ fn main() {
         eprintln!("Puck: {error}");
         std::process::exit(1);
     }
+}
+
+/// Quote a word for `/bin/sh` (Umbriel runs `spawn` commands with it).
+fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
 }

@@ -71,6 +71,10 @@ pub struct Config {
     /// borderless (`keys.rs`). The service does; one-shot tools (`puckctl
     /// recover-all`) must not.
     pub phaseshift_keys: bool,
+    /// The shell command that puts a window in use over PhaseShift back
+    /// (`puckctl return_borrowed`). With it, Escape does that while a window is in use
+    /// (`keys.rs`); `None`: only a click beside it does.
+    pub return_command: Option<String>,
 }
 
 impl Config {
@@ -84,6 +88,7 @@ impl Config {
             terminal_command: "alacritty --class puck.terminal".into(),
             borrow_marker: None,
             phaseshift_keys: false,
+            return_command: None,
         }
     }
 }

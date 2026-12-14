@@ -51,8 +51,8 @@ nothing closed and no work lost. It waits on PhaseShift as a live preview. From 
 - **Click** it to bring it back to the workspace you came from.
 - **Alt+click** it for **quick use**: the window opens large over PhaseShift, with the
   keyboard, so you can check something, type a line or copy a value. It's the real
-  app, not a picture. **Click beside it** and it goes straight back among the parked
-  windows. Hide PhaseShift instead and it hides too, open where you left it next time.
+  app, not a picture. **Click beside it**, or press **Escape**, and it goes straight
+  back among the parked windows. Hide PhaseShift instead and it hides too, open where you left it next time.
 
 ![Quick use: a parked text editor opened over PhaseShift with Alt+click, a line being typed into it](docs/media/05-quick-use.png)
 

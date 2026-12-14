@@ -21,6 +21,15 @@
 //! - at connection, a `phaseshift` submap left by an earlier run while PhaseShift is
 //!   hidden is switched off. (`puck-live.py` switches it off when Puck stops.)
 //!
+//! While a parked window is in use over PhaseShift (Alt+click), Escape puts it
+//! back. That window has the keyboard, so Escape has to be
+//! an Umbriel key, and only for that while: the docked terminal, the Mini browser and
+//! PhaseShift's own fields need Escape the rest of the time. So the key is added to
+//! the submap at run time (`config-set`, kept in Umbriel's memory only, never in a
+//! file) when a window goes into use and removed when it is back; a key left by an
+//! earlier run is removed at connection. While PhaseShift hides, the submap is off,
+//! so Escape is the app's again.
+//!
 //! And while PhaseShift shows with the keyboard but is no longer maximised to the
 //! edges (some key or command changed it), it is put back once, which removes the
 //! border Umbriel draws around an ordinary window.
@@ -33,6 +42,9 @@ pub const SUBMAP: &str = "phaseshift";
 
 /// Where PhaseShift's keys are among Umbriel's loaded keys: `submap[phaseshift],<key>`.
 pub const SUBMAP_PREFIX: &str = "submap[phaseshift],";
+
+/// The run-time key that puts a window in use over PhaseShift back.
+pub const ESCAPE_KEY: &str = "keybinds.\"submap[phaseshift],Escape\"";
 
 /// Whether these loaded keys hold Puck's submap with its way out: a key of the submap
 /// that leaves it (`submap = "reset"`). Alt+E by default; the user can choose another
@@ -57,19 +69,22 @@ pub(crate) struct Guard {
     explained: bool,
     /// The border was put back for this showing already (one try per showing).
     edges_tried: bool,
+    /// Whether the Escape key is added (`None` before the first check).
+    escape: Option<bool>,
 }
 
 /// Look at PhaseShift after every change Umbriel reports. Cheap when nothing
 /// changed: it only talks to Umbriel when PhaseShift appears or hides, or has lost
 /// its borderless state.
 pub(crate) fn check(inner: &Inner) {
-    let (connected, shown, edges_lost) = {
+    let (connected, shown, edges_lost, borrowed) = {
         let state = inner.state.lock().unwrap();
         let dashboard = state.model.dashboard_window(&inner.config.names);
         (
             state.connected,
             dashboard.is_some_and(|w| w.visible),
             dashboard.is_some_and(|w| w.visible && !w.maximized_to_edges),
+            state.model.borrowed.is_some(),
         )
     };
     if !connected {
@@ -89,6 +104,36 @@ pub(crate) fn check(inner: &Inner) {
     }
     if edges_lost && !guard.edges_tried {
         guard.edges_tried = restore_edges(inner);
+    }
+    if guard.escape != Some(borrowed)
+        && let Some(command) = &inner.config.return_command
+    {
+        guard.escape = Some(borrowed);
+        set_escape(inner, command, borrowed);
+    }
+}
+
+/// Add (`on`) or remove the Escape key. Removing one that is not there is fine.
+fn set_escape(inner: &Inner, command: &str, on: bool) {
+    let message = if on {
+        let action = format!("spawn {command}");
+        let value = format!(
+            "{{ action = \"{}\", repeat = false }}",
+            action.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        json!({"cmd": "config-set", "args": [ESCAPE_KEY, value]})
+    } else {
+        json!({"cmd": "config-unset", "args": [ESCAPE_KEY]})
+    };
+    match request(&inner.config.socket, &message) {
+        Ok(_) => {}
+        Err(error) if !on && error.to_string().contains("no runtime override") => {}
+        Err(error) => {
+            if inner.config.log {
+                let what = if on { "add" } else { "remove" };
+                eprintln!("Puck: could not {what} Escape for the window in use ({error})");
+            }
+        }
     }
 }
 

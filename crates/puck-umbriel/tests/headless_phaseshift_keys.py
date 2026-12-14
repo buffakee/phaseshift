@@ -8,6 +8,8 @@ What it checks, with real key presses on a virtual keyboard:
     (window-cycle-primary-extent) no longer resizes PhaseShift, a key that is not
     window management (here Alt+T, which creates a file) still works;
   - Alt+E leaves it, and so does hiding PhaseShift any other way;
+  - while a parked window is in use over PhaseShift, a plain Escape puts it back; the
+    Escape key exists only for that while, and a starting service removes one left over;
   - PhaseShift that lost "maximised to the edges" gets it back;
   - Alt+E still gets out with the service killed; a restarted service clears a
     leftover key set; without the key set in the configuration the service leaves
@@ -38,11 +40,13 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 OUT = Path(__file__).resolve().parent / 'phaseshift_keys'
 SERVICE = ROOT / 'target/debug/puck-service'
+PUCKCTL = ROOT / 'target/debug/puckctl'
 SOURCE = Path(os.environ.get('PUCK_UMBRIEL_SOURCE', '/tmp/puck-tests/umbriel-source'))
 REVISION = '4681043f0d217383012c545cb94c97d367ef4e0b'
 
 # evdev key codes
-KEY_Q, KEY_E, KEY_R, KEY_T, KEY_O = 16, 18, 19, 20, 24
+KEY_ESC, KEY_Q, KEY_E, KEY_R, KEY_T, KEY_O = 1, 16, 18, 19, 20, 24
+ESCAPE_KEY = 'submap[phaseshift],Escape'
 
 APP = '''import gi, sys
 gi.require_version('Gtk', '4.0')
@@ -204,6 +208,27 @@ def main():
                     sp.run([str(keyboard), '1280', '800', *commands], env=env, capture_output=True, timeout=10)
                     time.sleep(settle)
 
+                def tap(key, settle=.8):
+                    """One key tapped with no modifier held."""
+                    sp.run([str(keyboard), '1280', '800', 'keyboard-only', 'tap', str(key)], env=env,
+                           capture_output=True, timeout=10)
+                    time.sleep(settle)
+
+                def loaded_keys():
+                    out = sp.run(['/usr/bin/umbriel', 'config', 'get', '--json', 'keybinds'], env=env,
+                                 capture_output=True, text=True).stdout or '{}'
+                    keys = json.loads(out)
+                    return keys.get('value', keys) if isinstance(keys, dict) else {}
+
+                def window(wid):
+                    return next((w for w in query('windows') or [] if w['id'] == wid), None)
+
+                def puckctl(method, params=None):
+                    p = sp.run([str(PUCKCTL), '--socket', str(base / 'puck.sock'), method,
+                                *([json.dumps(params)] if params is not None else [])],
+                               capture_output=True, text=True, timeout=20)
+                    return p.returncode, (p.stdout.strip() or p.stderr.strip())
+
                 def submap():
                     return query('submap')
 
@@ -255,6 +280,15 @@ def main():
 
                 service = start_service()
 
+                # A parked window, for Escape below.
+                spare_app = sp.Popen(['/usr/bin/python3', str(app), 'Spare'], env=env, stdout=app_log, stderr=app_log)
+                processes.append(spare_app)
+                spare_id = wait(lambda: next((w['id'] for w in query('windows') or [] if w['title'] == 'Spare'), None))
+                msg('window-focus', spare_id)
+                msg('window-move-to-scratchpad', 'puck-parked', settle=1)
+                check('spare_window_parked', (window(spare_id) or {}).get('scratchpad') == 'puck-parked',
+                      window(spare_id))
+
                 # Summoned with the real Alt+E.
                 press(KEY_E, settle=1.5)
                 dash = wait(lambda: (d := dashboard()) and d['visible'] and d)
@@ -271,6 +305,26 @@ def main():
                 check('alt_q_does_not_close_phaseshift', dashboard() is not None and dashboard()['visible'])
                 press(KEY_T)
                 check('other_keys_still_work_over_phaseshift', wait(marker.exists, 3))
+
+                # Escape puts a window in use over PhaseShift back.
+                # The key exists only for that while, so Escape is the docked terminal's,
+                # the Mini browser's and PhaseShift's own the rest of the time.
+                check('escape_key_absent_without_a_window_in_use', ESCAPE_KEY not in loaded_keys(),
+                      sorted(loaded_keys()))
+                code, result = puckctl('borrow', {'window': spare_id})
+                in_use = wait(lambda: (window(spare_id) or {}).get('scratchpad') == 'puck'
+                              and ESCAPE_KEY in loaded_keys(), timeout=8)
+                check('escape_key_added_while_a_window_is_in_use', code == 0 and in_use,
+                      {'borrow': result, 'key': loaded_keys().get(ESCAPE_KEY), 'window': window(spare_id)})
+                wait(lambda: submap() == 'phaseshift')
+                tap(KEY_ESC, settle=.5)
+                back = wait(lambda: (w := window(spare_id)) and w['scratchpad'] == 'puck-parked'
+                            and not w['visible'] and dashboard()['visible'], timeout=8)
+                check('escape_puts_the_window_back', back, {'window': window(spare_id), 'dash': dashboard()})
+                check('escape_key_removed_after_return', wait(lambda: ESCAPE_KEY not in loaded_keys()),
+                      loaded_keys().get(ESCAPE_KEY))
+                check('key_set_still_on_after_escape', wait(lambda: submap() == 'phaseshift'), submap())
+                check('spare_app_still_running', spare_app.poll() is None)
 
                 # Out with Alt+E.
                 press(KEY_E, settle=1)
@@ -309,9 +363,14 @@ def main():
                 # A leftover key set (PhaseShift hidden) is cleared by a starting service.
                 msg('submap', 'phaseshift')
                 left = submap()
+                sp.run(['/usr/bin/umbriel', 'config', 'set', f'keybinds."{ESCAPE_KEY}"',
+                        '{ action = "spawn true", repeat = false }'], env=env, capture_output=True, timeout=10)
+                left_escape = ESCAPE_KEY in loaded_keys()
                 service = start_service()
                 check('starting_service_clears_leftover_key_set',
                       left == 'phaseshift' and wait(lambda: submap() is None), {'left': left, 'now': submap()})
+                check('starting_service_removes_leftover_escape_key',
+                      left_escape and wait(lambda: ESCAPE_KEY not in loaded_keys()), loaded_keys().get(ESCAPE_KEY))
 
                 # Another summon key, as chosen in Puck Settings: Alt+O shows PhaseShift,
                 # switches the key set on (the service finds its way out by what it does,

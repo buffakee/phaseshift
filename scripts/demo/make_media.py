@@ -27,6 +27,7 @@ import shutil
 import signal
 import subprocess as sp
 import tempfile
+import sys
 import threading
 import time
 
@@ -93,9 +94,39 @@ LAZYGIT_VERSION = next((part.split('=', 1)[1] for part in sp.run(
     if part.startswith('version=')), '0') if shutil.which('lazygit') else '0'
 
 
+# Runs a terminal app and types KEYS into it after DELAY seconds, as a person would
+# (the flight tracker has no option for its map style). The terminal's size is passed on.
+KEYS_AFTER = '''import fcntl, os, pty, signal, sys, termios, threading, time
+delay, keys, argv = float(sys.argv[1]), sys.argv[2].encode(), sys.argv[3:]
+master = []
+def size(*_):
+    if master:
+        try:
+            fcntl.ioctl(master[0], termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))
+        except OSError:
+            pass
+signal.signal(signal.SIGWINCH, size)
+def later():
+    time.sleep(delay)
+    for key in keys:
+        os.write(master[0], bytes([key]))
+        time.sleep(.4)
+def read(fd):
+    if not master:
+        master.append(fd)
+        size()
+        threading.Thread(target=later, daemon=True).start()
+    return os.read(fd, 65536)
+pty.spawn(argv, read)
+'''
+
+
 def demo_launcher(base):
     text = (ROOT / 'crates/puck-launch/apps/launcher.toml').read_text()
-    for a, b in [('command = ["puck-flights"]', 'command = ["puck-flights", "--demo"]'),
+    (base / 'keys-after.py').write_text(KEYS_AFTER)
+    flights = ['/usr/bin/python3', str(base / 'keys-after.py'), '3', 'mm',
+               str(ROOT / 'target/debug/puck-flights'), '--demo']
+    for a, b in [('command = ["puck-flights"]', 'command = ' + json.dumps(flights)),
                  ('command = ["puck-satellites"]', 'command = ["puck-satellites", "--demo"]'),
                  ('command = ["lazygit"]', 'command = ["lazygit", "-p", "~/demo-project"]'),
                  ('command = ["cbonsai", "--live", "--infinite"]',
@@ -115,6 +146,10 @@ def demo_launcher(base):
         (base / folder).mkdir(parents=True, exist_ok=True)
         (base / folder / 'state.yml').write_text('startuppopupversion: 99\nlastversion: ' + LAZYGIT_VERSION + '\n')
     (base / 'config/lazygit/config.yml').write_text('gui:\n  showCommandLog: false\nupdate:\n  method: never\n')
+    # opencode: its "system" theme, which uses the terminal's colours (and so the theme's).
+    (base / 'config/opencode').mkdir(parents=True, exist_ok=True)
+    (base / 'config/opencode/opencode.json').write_text(
+        '{"$schema": "https://opencode.ai/config.json", "theme": "system", "autoupdate": false}\n')
     for name, body in DOCUMENTS.items():
         (base / 'Documents' / name).parent.mkdir(parents=True, exist_ok=True)
         (base / 'Documents' / name).write_text(body)
@@ -137,7 +172,11 @@ NOTES = [
 TODOS = [('Water the plants', True), ('Send the slides to Sam', False), ('Renew library books', False),
          ('Call the bike shop', False), ('Pick a paint colour', False)]
 CLIPS = ['https://example.org/recipes/lemon-pasta', 'Meet at the north entrance at 6',
-         'git switch -c new-idea', 'Seats 14A and 14B', 'The quick brown fox jumps over the lazy dog']
+         'git switch -c new-idea', 'IMAGE cover', 'Seats 14A and 14B',
+         'https://github.com/noctalia-dev/noctalia', 'sudo dnf install fastfetch lazygit yazi',
+         'IMAGE wallpaper', 'Table for four, Friday 19:30, under Sam', '#7fb4ca',
+         'The quick brown fox jumps over the lazy dog', 'IMAGE chart',
+         'Train 08:42, platform 3', 'flatpak update', 'Ask Ada about the garden rota']
 NOTIFICATIONS = [('Calendar', 'Design review in 15 minutes', 'Room 2 · with Ada and Lin'),
                  ('Downloads', 'Download finished', 'field-recordings.zip'),
                  ('Chat', 'Sam', 'Slides look great, see you at 3!')]
@@ -342,14 +381,14 @@ def make_art(folder, width, height):
     return wall, cover
 
 
-def config(width, height):
+def config(width, height, output='HEADLESS-1'):
     return f'''[general]
 autostart = []
 [animation]
 enabled = false
 [input.focus]
 follows_mouse = "off"
-[output.HEADLESS-1]
+[output.{output}]
 mode = "{width}x{height}@60"
 scale = 1.0
 position = [0, 0]
@@ -550,7 +589,7 @@ FASTFETCH_CONFIG = {
 # behind a cookie wall or a banner; prepare_browser answers those once, in the demo's
 # own throwaway profile, the way a visitor would (always the "reject" choice).
 SITES = {
-    'github': 'https://github.com/',
+    'github': 'https://github.com/noctalia-dev/noctalia',
     'youtube': 'https://www.youtube.com/',
     'google': 'https://www.google.com/',
 }
@@ -705,6 +744,191 @@ def make_gif(folder, width=1280, fps=12):
             '-loop', '0', str(folder / 'demo.gif')], check=True)
 
 
+STUDIO_HELP = """Commands (type one, then Enter):
+  theme NAME        colours for Puck, the bar and the terminal, e.g. theme Gruvbox
+                    (theme Noctalia for the default; themes: list them)
+  app NAME          what the terminal shows, e.g. app Flight tracker, app Bonsai
+                    (app menu for the launcher's list)
+  site NAME         the mini browser: github, youtube, google, or a web address
+  show / hide       PhaseShift on or off
+  layout NAME       default, browser, terminal or parked (every tile kept, moved)
+  notes N           how many note cards (1-12)
+  zoom out|in|reset the mini browser's zoom (as Ctrl+minus / Ctrl+plus / Ctrl+0)
+  snap NAME         save the whole screen as OUT/NAME.png
+  snapterm NAME     save only the terminal tile as OUT/NAME.png
+  help, quit
+Everything else, do by hand in the window: scroll, click, type. The data is made up;
+nothing here is yours. Commands can also be written to STUDIO_FIFO."""
+
+STUDIO_FIFO = Path('/tmp/puck-tests/studio.fifo')
+
+# Layouts for the studio: every tile kept, only moved, so any can follow any other.
+# Each tile: (left, top, right, bottom) as fractions of PhaseShift.
+STUDIO_LAYOUTS = {
+    'browser': {   # the mini browser large in the middle
+        'notes': (0, 0, .45, .26), 'todo': (.45, 0, .65, .26), 'calendar': (.65, 0, .82, .26),
+        'notifications': (.82, 0, 1, .26),
+        'system_toggles': (0, .26, .07, .78), 'clipboard': (.07, .26, .22, .78),
+        'mini_browser': (.22, .26, .52, .78), 'terminal': (.52, .26, .78, .78),
+        'parked_windows': (.78, .26, 1, .78),
+        'calculator': (0, .78, .16, 1), 'system_monitor': (.16, .78, .3, 1), 'focus_timer': (.3, .78, .48, 1),
+        'now_playing': (.48, .78, .75, 1), 'file_shelf': (.75, .78, 1, 1)},
+    'terminal': {  # the terminal large, for the trackers and visuals
+        'system_toggles': (0, 0, .07, .5), 'system_monitor': (0, .5, .07, 1),
+        'clipboard': (.07, 0, .2, .65), 'file_shelf': (.07, .65, .2, 1),
+        'notes': (.2, 0, .62, .24), 'terminal': (.2, .24, .62, .78), 'mini_browser': (.62, 0, .82, .78),
+        'todo': (.82, 0, 1, .3), 'calendar': (.82, .3, 1, .55), 'notifications': (.82, .55, 1, .78),
+        'parked_windows': (.2, .78, .5, 1), 'calculator': (.5, .78, .62, 1), 'focus_timer': (.62, .78, .75, 1),
+        'now_playing': (.75, .78, 1, 1)},
+    'parked': {    # the parked windows large: PhaseShift as a place for open work
+        'notes': (0, 0, .55, .25), 'clipboard': (.55, 0, .75, .25), 'todo': (.75, 0, 1, .25),
+        'system_toggles': (0, .25, .07, .75), 'parked_windows': (.07, .25, .56, .75),
+        'mini_browser': (.56, .25, .76, .75), 'terminal': (.76, .25, 1, .75),
+        'system_monitor': (0, .75, .12, 1), 'calculator': (.12, .75, .26, 1), 'focus_timer': (.26, .75, .42, 1),
+        'now_playing': (.42, .75, .64, 1), 'calendar': (.64, .75, .8, 1), 'notifications': (.8, .75, .92, 1),
+        'file_shelf': (.92, .75, 1, 1)},
+}
+KEY_ZOOM = {'out': '12', 'in': '13', 'reset': '11'}    # evdev: minus, equal, 0"""
+
+
+def run_studio(scope):
+    """The demo, left open for a person to adjust and snap (make_media.py --studio)."""
+    s = type('Scope', (), scope)
+    base, out, windows, msg, ipc = s.base, s.out, s.windows, s.msg, s.ipc
+    theme_file = base / 'state/noctalia/application-themes/palette.json'
+    theme_file.parent.mkdir(parents=True, exist_ok=True)
+    current = {'app': ''}
+
+    def set_theme(name):
+        if name.lower() == 'noctalia':
+            theme_file.unlink(missing_ok=True)
+        else:
+            scheme = find_scheme(name)
+            if not scheme:
+                print('No installed colour scheme called', repr(name), '- try: themes', flush=True)
+                return
+            theme_file.write_text(json.dumps(to_palette(scheme)))
+        terminal_colours(base, s.env, name)
+        noctalia_bar(base, name)
+        s.terminal_app(current['app'], wait=3)       # the terminal takes its new colours
+
+    msg('window-move-to-workspace-silent', 'letter', '--create', settle=.6)
+    if not s.puck_visible():
+        msg('scratchpad-toggle', 'puck', settle=1)
+    s.show_site('github')
+    s.terminal_app('', wait=2)
+    print('\nThe demo is open' + (' in its window.' if not scope.get('args').studio_headless else '.'), flush=True)
+    print(STUDIO_HELP.replace('STUDIO_FIFO', str(STUDIO_FIFO)), flush=True)
+    import queue
+    commands = queue.Queue()
+
+    def from_tab():
+        while True:
+            try:
+                commands.put(('', input('studio> ').strip()))
+            except EOFError:
+                commands.put(('', 'quit'))
+                return
+
+    def from_pipe():
+        STUDIO_FIFO.unlink(missing_ok=True)
+        os.mkfifo(STUDIO_FIFO, 0o600)
+        while True:
+            with open(STUDIO_FIFO) as pipe:
+                for text in pipe:
+                    if text.strip():
+                        commands.put(('(sent to the studio) ', text.strip()))
+    threading.Thread(target=from_tab, daemon=True).start()
+    threading.Thread(target=from_pipe, daemon=True).start()
+    keyboard = None
+    try:
+        sys.path.insert(0, str(ROOT / 'tests/support'))
+        from wayland_clients import compile_clients
+        keyboard = compile_clients(base)[1]
+    except Exception as error:   # zoom then says it cannot
+        print('(zoom unavailable:', str(error)[:120] + ')', flush=True)
+
+    def set_layout(name):
+        dash = s.puckctl('snapshot').get('dashboard') or {}
+        if name == 'default':
+            result = s.puckctl('reset_layout', {'revision': dash.get('revision')})
+        else:
+            spec = STUDIO_LAYOUTS[name]
+            puck = next((w for w in windows() if w.get('title') == 'Puck'), {})
+            gap, (vw, vh) = 6, (puck.get('w', s.width) - 12, puck.get('h', s.height) - 12)
+            placements = []
+            for m in dash.get('modules') or []:
+                if m['kind'] in spec:
+                    l, tp, r, b = spec[m['kind']]
+                    x, y = round(l * (vw + gap)), round(tp * (vh + gap))
+                    placements.append({'module': m['id'], 'place': {'left': l, 'top': tp, 'right': r, 'bottom': b},
+                                       'placement': {'x': x, 'y': y, 'width': round(r * (vw + gap)) - gap - x,
+                                                     'height': round(b * (vh + gap)) - gap - y}})
+            result = s.puckctl('arrange', {'revision': dash.get('revision'), 'placements': placements})
+        print('layout', name + ':', 'refused: ' + str(result['error'])[:300] if 'error' in result else 'done',
+              flush=True)
+
+    while True:
+        source, line = commands.get()
+        if source:
+            print(source + line, flush=True)
+        word, _, rest = line.partition(' ')
+        word, rest = word.lower(), rest.strip()
+        if word in ('quit', 'exit', 'q'):
+            break
+        elif word == 'help' or not word:
+            print(STUDIO_HELP)
+        elif word == 'themes':
+            print(', '.join(sorted({p.stem.replace('%20', ' ').removeprefix('oma ')
+                                    for d in PALETTE_DIRS if d.exists() for p in d.glob('*.json')})))
+        elif word == 'theme' and rest:
+            set_theme(rest)
+        elif word == 'app':
+            current['app'] = '' if rest.lower() in ('', 'menu') else rest
+            s.terminal_app(current['app'], wait=2)
+        elif word == 'site' and rest:
+            if rest in SITES:
+                s.show_site(rest, wait=2)
+            else:
+                s.puckctl('browser_go', {'address': rest})
+        elif word == 'layout' and (rest in STUDIO_LAYOUTS or rest == 'default'):
+            set_layout(rest)
+        elif word == 'notes' and rest.isdigit():
+            note = next((m for m in (s.puckctl('snapshot').get('dashboard') or {}).get('modules', [])
+                         if m['kind'] == 'notes'), None)
+            if note:
+                revision = (s.puckctl('snapshot').get('dashboard') or {}).get('revision')
+                print(s.puckctl('set_notes_count', {'revision': revision, 'module': note['id'],
+                                                    'count': int(rest)}).get('error', 'notes: done'), flush=True)
+        elif word == 'zoom' and rest in KEY_ZOOM:
+            if not keyboard:
+                print('zoom is unavailable here; use Ctrl+minus in the window', flush=True)
+            else:
+                s.puckctl('browser_focus')
+                time.sleep(.5)
+                sp.run([str(keyboard), str(s.width), str(s.height), 'keyboard-only', 'mod', 'control',
+                        'tap', KEY_ZOOM[rest], 'mod', 'none'], env=s.env, capture_output=True, timeout=10)
+                print('zoom', rest + ': done', flush=True)
+        elif word in ('show', 'hide'):
+            if (word == 'show') != s.puck_visible():
+                msg('scratchpad-toggle', 'puck', settle=1)
+        elif word == 'snap' and rest:
+            s.still(rest, settle=.5)
+        elif word == 'snapterm' and rest:
+            s.still('_term', settle=.5)
+            rect = json.loads(ipc('itemRect', 'tile_terminal') or 'null')
+            window = next((w for w in windows() if w.get('title') == 'Puck'), {})
+            if rect:
+                x, y, w, h = (round(rect[k]) for k in ('x', 'y', 'width', 'height'))
+                sp.run(['magick', str(out / '_term.png'), '-crop',
+                        f'{w}x{h}+{x + int(window.get("x", 0))}+{y + int(window.get("y", 0))}', '+repage',
+                        str(out / f'{rest}.png')], check=False)
+                (out / '_term.png').unlink(missing_ok=True)
+                print('wrote', out / f'{rest}.png', flush=True)
+        else:
+            print('Not a command:', repr(line), '- type help', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('out', type=Path)
@@ -712,7 +936,18 @@ def main():
     parser.add_argument('--only', default='')
     parser.add_argument('--gif-only', action='store_true', help='only turn OUT/demo.mkv into OUT/demo.gif')
     parser.add_argument('--themes', default='Tokyo Night,Catppuccin,Gruvbox,Nord Aurora,Everforest,Kanagawa')
+    parser.add_argument('--studio', action='store_true',
+                        help='open the demo as a window on your desktop and take commands (snap, theme, ...)')
+    parser.add_argument('--studio-headless', action='store_true', help=argparse.SUPPRESS)  # (for checking it)
     args = parser.parse_args()
+    studio = args.studio or args.studio_headless
+    output = 'WL-1' if args.studio else 'HEADLESS-1'
+    # The studio's private Umbriel opens as a window on the desktop it is started from.
+    host_display = os.environ.get('WAYLAND_DISPLAY', '')
+    if host_display and not host_display.startswith('/'):
+        host_display = str(Path(os.environ.get('XDG_RUNTIME_DIR', '')) / host_display)
+    if args.studio:
+        assert host_display and Path(host_display).exists(), 'the studio needs a Wayland desktop to open on'
     width, height = map(int, args.size.split('x'))
     only = set(filter(None, args.only.split(',')))
     out = args.out.resolve()
@@ -737,7 +972,7 @@ def main():
                 f'[Desktop Entry]\nType=Application\nName={title.split(" — ")[-1]}\nExec=true\n'
                 'Icon=text-x-generic\n')
         (base / 'notify.py').write_text(NOTIFY_SERVER)
-        (base / 'config.toml').write_text(config(width, height))
+        (base / 'config.toml').write_text(config(width, height, output))
         # The docked terminal's prompt: no user or machine name.
         (base / 'config/alacritty').mkdir(parents=True)
         (base / 'config/alacritty/alacritty.toml').write_text(
@@ -770,7 +1005,12 @@ def main():
             return p
 
         try:
-            start(['/usr/bin/umbriel', '-c', str(base / 'config.toml')])
+            if args.studio:   # a window on the desktop, drawn with the real graphics chip
+                start(['/usr/bin/umbriel', '-c', str(base / 'config.toml')],
+                      {**{k: v for k, v in env.items() if k != 'LIBGL_ALWAYS_SOFTWARE'},
+                       'WLR_BACKENDS': 'wayland', 'WAYLAND_DISPLAY': host_display})
+            else:
+                start(['/usr/bin/umbriel', '-c', str(base / 'config.toml')])
             sock = wait_for(lambda: list(run.glob('umbriel-*.sock')), bool, timeout=10)
             assert sock, 'the private Umbriel did not start'
             env['UMBRIEL_SOCKET'] = str(sock[0])
@@ -796,7 +1036,8 @@ def main():
             for name, calls in (('org.freedesktop.NetworkManager', ['org.freedesktop.NetworkManager.GetDevices',
                                                                     'org.freedesktop.NetworkManager.GetAllDevices']),
                                 ('org.freedesktop.UPower', ['org.freedesktop.UPower.EnumerateDevices',
-                                                            'org.freedesktop.UPower.GetDisplayDevice'])):
+                                                            'org.freedesktop.UPower.GetDisplayDevice']),
+                                ('org.bluez', [])):
                 for call in ['org.freedesktop.DBus.Properties.Get', 'org.freedesktop.DBus.Properties.GetAll',
                              'org.freedesktop.DBus.Introspectable.Introspect',
                              'org.freedesktop.DBus.ObjectManager.GetManagedObjects', *calls]:
@@ -869,7 +1110,9 @@ def main():
 
             ui_env = dict(env, PUCK_SOCKET=str(puck_socket), PUCK_SOURCE_ROOT=str(ROOT), PUCK_DEV_IPC='1',
                           QT_QPA_PLATFORM='wayland', PUCK_SYSTEM_DRY_RUN='1',
-                          DBUS_SYSTEM_BUS_ADDRESS='unix:path=' + str(base / 'no-system-bus'))
+                          # Read-only (see above): the toggles show whether Wi-Fi and
+                          # Bluetooth are on; dry run keeps them from switching anything.
+                          DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={system_view}')
             start(['/usr/bin/quickshell', '-p', str(SHELL)], ui_env)
             wait_for(lambda: [w for w in windows() if w.get('title') == 'Puck'], bool, timeout=20)
 
@@ -898,8 +1141,18 @@ def main():
             # Clipboard: copied from a made-up app window, oldest first.
             copier = spawn('Draft')
             msg('window-focus', copier)
+            chart = base / 'chart.png'
+            sp.run(['/usr/bin/magick', '-size', '480x300', 'xc:#20242c', '-fill', '#7fb4ca',
+                    '-draw', 'rectangle 60,180 110,260', '-draw', 'rectangle 140,120 190,260',
+                    '-draw', 'rectangle 220,150 270,260', '-draw', 'rectangle 300,70 350,260',
+                    '-fill', '#e6c384', '-draw', 'rectangle 380,40 430,260', str(chart)], check=False)
+            pictures = {'cover': cover, 'wallpaper': wall, 'chart': chart}
             for text in reversed(CLIPS):
-                sp.run(['/usr/bin/wl-copy', '-n', '--', text], env=env, timeout=10)
+                if text.startswith('IMAGE '):
+                    with open(pictures[text.split()[1]], 'rb') as picture:
+                        sp.run(['/usr/bin/wl-copy', '-t', 'image/png'], stdin=picture, env=env, timeout=10)
+                else:
+                    sp.run(['/usr/bin/wl-copy', '-n', '--', text], env=env, timeout=10)
                 time.sleep(.5)
             for app_name, summary, body in NOTIFICATIONS:
                 sp.run(['/usr/bin/notify-send', '-a', app_name, summary, body], env=env, timeout=10)
@@ -914,7 +1167,7 @@ def main():
                 time.sleep(.8)
 
             def recorder(path):
-                return sp.Popen(['/usr/bin/wf-recorder', '-y', '-o', 'HEADLESS-1', '-c', 'ffv1', '-f', str(path)],
+                return sp.Popen(['/usr/bin/wf-recorder', '-y', '-o', output, '-c', 'ffv1', '-f', str(path)],
                                 env=env, stdout=logs, stderr=logs)
 
             def stop_recorder(rec):
@@ -976,6 +1229,10 @@ def main():
             def ipc_focus_target():
                 puck = [w for w in windows() if w.get('title') == 'Puck']
                 return puck[0]['id'] if puck else ''
+
+            if studio:
+                run_studio(locals())
+                return
 
             # --- The desktop before Puck: one app, nothing else.
             (out / 'windows.json').write_text(json.dumps(windows(), indent=1))

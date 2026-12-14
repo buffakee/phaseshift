@@ -94,11 +94,19 @@ terminal, through Noctalia's own Alacritty template. This takes one extra step a
 installing (see [Install](#install)). These are colour schemes that come with
 Noctalia (the terminal apps above are shown in them too):
 
-| Tokyo Night | Catppuccin | Gruvbox |
+![PhaseShift cycling through Noctalia, Tokyo Night, Catppuccin, Gruvbox, Nord Aurora, Everforest and Kanagawa](docs/media/02-themes.gif)
+
+| Noctalia (default) | Tokyo Night | Catppuccin |
 |---|---|---|
-| ![Tokyo Night](docs/media/02-theme-tokyo-night.png) | ![Catppuccin](docs/media/02-theme-catppuccin.png) | ![Gruvbox](docs/media/02-theme-gruvbox.png) |
-| **Nord Aurora** | **Everforest** | **Kanagawa** |
-| ![Nord Aurora](docs/media/02-theme-nord-aurora.png) | ![Everforest](docs/media/02-theme-everforest.png) | ![Kanagawa](docs/media/02-theme-kanagawa.png) |
+| ![Noctalia](docs/media/01-phaseshift-noctalia.png) | ![Tokyo Night](docs/media/02-theme-tokyo-night.png) | ![Catppuccin](docs/media/02-theme-catppuccin.png) |
+| **Gruvbox** | **Nord Aurora** | **Everforest** |
+| ![Gruvbox](docs/media/02-theme-gruvbox.png) | ![Nord Aurora](docs/media/02-theme-nord-aurora.png) | ![Everforest](docs/media/02-theme-everforest.png) |
+| **Kanagawa** | | |
+| ![Kanagawa](docs/media/02-theme-kanagawa.png) | | |
+
+These pictures were taken in a test environment, with made-up notes, windows and
+data, so they may not match exactly how Puck looks on your system. Give it a try to
+get the full idea of how it is supposed to look.
 
 Puck can also take its colours from your GTK theme, and tile gaps, corner
 roundness, transparency and the terminal's text size can be changed in Settings.

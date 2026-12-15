@@ -111,6 +111,27 @@ get the full idea of how it is supposed to look.
 Puck can also take its colours from your GTK theme, and tile gaps, corner
 roundness, transparency and the terminal's text size can be changed in Settings.
 
+### Coming next: Workshop
+
+A hand-drawn, skeuomorphic take on PhaseShift: the same tiles, made into objects on a
+wooden desk. Notes are sticky notes in handwriting, the clipboard is a clipboard, the
+parked windows are photos pinned to a cork board, notifications arrive as letters in
+an in-tray, the media controls are a radio, system stats are dials and the toggles
+are switches on a metal panel. The docked terminal sits inside an old monitor, with
+a curved CRT tube drawn over it by Umbriel (the terminal itself stays an ordinary,
+fully usable terminal). Here it runs the flight tracker, with the
+[Poolsuite](https://poolsuite.net) website in the mini browser.
+
+![Summoning PhaseShift in the Workshop theme](docs/media/07-workshop.webp)
+
+![PhaseShift in the Workshop theme: sticky notes, a cork board of parked windows, a CRT terminal with the flight tracker, and Poolsuite in the mini browser](docs/media/07-workshop.png)
+
+Workshop is not in this release yet. It is opt-in: the Noctalia-coloured look above
+stays the default. These were recorded in the same way as the other pictures, with
+made-up content, from the development version; the parked browser shows this
+project's GitHub page, and the mini browser shows Poolsuite as it was on the day of
+recording, not signed in (it belongs to its owners).
+
 ## Puck Settings
 
 | Layout | Appearance |

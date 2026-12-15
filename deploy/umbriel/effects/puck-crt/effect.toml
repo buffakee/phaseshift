@@ -1,0 +1,7 @@
+# Puck's CRT tube for the docked terminal in the Workshop theme (under test).
+# Defining it does nothing by itself: Puck selects it for its terminal window only,
+# at run time (`umbriel msg effect-window-set puck-crt --window <id>`), and clears it
+# again (`effect-window-reset`) outside Workshop. Not selected by any rule here.
+[effects.preset.puck-crt]
+kind = "window"
+shader = "shader.glsl"

@@ -11,6 +11,10 @@ import QtQuick.Layouts
 // object with the same names in tests; without it the widget says so.
 // `spectrum` is Spectrum.qml (band values from `puck-spectrum`, and Noctalia's
 // settings); without it, or while nothing plays, the bars rest as a thin line.
+//
+// In the Workshop theme it is a 1950s tabletop radio: an ivory bakelite cabinet
+// (ui/workshop/RadioCabinet.qml) with an amber dial window, a cloth grille and three
+// knobs (ui/workshop/RadioFront.qml), both loaded by file only in that theme.
 Item {
     id: widget
     required property var placement
@@ -24,6 +28,7 @@ Item {
     signal removeRequested()
 
     readonly property bool hasPlayer: !!media && media.available
+    readonly property bool onDesk: theme.workshop
     readonly property string title: hasPlayer ? (media.title || "Unknown title") : ""
     readonly property string artist: hasPlayer ? (media.artist || media.identity || "") : ""
     readonly property string fontFamily: theme.fontFamily !== "" ? theme.fontFamily : Qt.application.font.family
@@ -94,8 +99,18 @@ Item {
     Tile {
         anchors.fill: parent
         theme: widget.theme
-        padding: Math.min(10, widget.height / 10)
+        padding: widget.onDesk ? 0 : Math.min(10, widget.height / 10)
+        workshopFaceSource: Qt.resolvedUrl("workshop/RadioCabinet.qml")
+        // The radio's front, loaded only in the Workshop theme.
+        Loader {
+            objectName: "workshopRadio"
+            anchors.fill: parent
+            active: widget.onDesk
+            source: widget.onDesk ? Qt.resolvedUrl("workshop/RadioFront.qml") : ""
+            onLoaded: item.widget = widget
+        }
         ColumnLayout {
+            visible: !widget.onDesk
             anchors.fill: parent
             spacing: 2
             // Title and artist, centred.

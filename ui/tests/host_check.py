@@ -105,7 +105,11 @@ def stop_check_chromium(profile):
 
 # Keys checked against Umbriel's docs; the compositor log must show no "unknown key".
 # Parked windows float so they keep the sizes they were opened with.
-CONFIG = '''[general]
+# Puck's CRT tube for the Workshop terminal, as puck.toml includes it.
+EFFECT = ROOT / 'deploy/umbriel/effects/puck-crt/effect.toml'
+CONFIG = f'''[include.optional]
+files = ["{EFFECT}"]
+''' + '''[general]
 autostart = []
 [animation]
 enabled = false
@@ -1030,6 +1034,27 @@ def main():
             back = wait_for(term_window, lambda t: t.get('visible'))
             check('terminal_hides_and_shows_with_phaseshift', hidden.get('visible') is False and in_place(back),
                   {'hidden': hidden, 'back': back})
+
+            # Asked for the CRT tube (as PhaseShift does in the Workshop theme; the
+            # component test tst_terminal checks that it asks), the service and adapter
+            # have Umbriel draw Puck's preset over the terminal's window; asked without
+            # it, they take it off. Sent directly: this check's 1280x800 screen is too
+            # small for the Workshop layout to show the whole terminal tile.
+            effect = lambda t: (t.get('window_effect') or {})
+            area = ipc_json('terminal').get('hole')
+            plain = term_window()
+            code_on, _ = puckctl('dock_terminal', {'area': area, 'effect': 'crt'})
+            tube = wait_for(term_window, lambda t: effect(t).get('name') == 'puck-crt', timeout=10)
+            evidence['terminal']['effect'] = {'area': area, 'before': effect(plain), 'with_crt': effect(tube)}
+            check('the_crt_tube_is_drawn_over_the_terminal_when_asked', code_on == 0
+                  and effect(plain).get('name', '') == '' and effect(tube).get('name') == 'puck-crt'
+                  and effect(tube).get('source') == 'runtime' and tube.get('visible') and in_place(tube),
+                  evidence['terminal']['effect'])
+            code_off, _ = puckctl('dock_terminal', {'area': area})
+            off = wait_for(term_window, lambda t: effect(t).get('name', '') == '', timeout=10)
+            evidence['terminal']['effect']['without'] = effect(off)
+            check('the_crt_tube_comes_off_when_not_asked', code_off == 0 and effect(off).get('name', '') == ''
+                  and off.get('visible'), evidence['terminal']['effect'])
 
             # Editing the layout: the terminal is kept behind PhaseShift, which paints its
             # tile over it and has focus (Umbriel cannot minimize scratchpad windows).

@@ -78,6 +78,8 @@ def prepare(lib):
     (new / 'deploy/umbriel').mkdir(parents=True)
     for name in ('puck-config.py', 'puck.toml'):
         shutil.copy2(ROOT / 'deploy/umbriel' / name, new / 'deploy/umbriel' / name)
+    # Puck's Umbriel window effects, included from puck.toml.
+    shutil.copytree(ROOT / 'deploy/umbriel/effects', new / 'deploy/umbriel/effects')
     # Puck's Noctalia colour template, for a Noctalia template registration that points
     # at the installed copy (appearance/README.md).
     (new / 'appearance/noctalia').mkdir(parents=True)

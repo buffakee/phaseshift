@@ -25,7 +25,7 @@
 use crate::{Inner, ipc::Window, ipc::request};
 use puck_core::{
     Error, Result,
-    desktop::{Area, TerminalDock, TerminalLook},
+    desktop::{Area, TerminalDock, TerminalEffect, TerminalLook, TerminalPalette},
 };
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -67,6 +67,11 @@ impl Docked {
 /// Alacritty settings are untouched. Applied when it starts: a change takes effect at
 /// its next start.
 ///
+/// With a palette it starts with that fixed set of colours and a little padding,
+/// whatever Alacritty's own colours are. With an effect and no palette (the
+/// Workshop tube) it gets only the padding. Umbriel runs the command through `/bin/sh -c`,
+/// so each option is single-quoted; the values come only from [`palette_options`].
+///
 /// A command with ` -e ` (Alacritty runs a program, such as Puck's launcher)
 /// gets these options before it: everything after `-e` belongs to that program.
 pub(crate) fn terminal_command(base: &str, look: TerminalLook) -> String {
@@ -92,7 +97,52 @@ pub(crate) fn terminal_command(base: &str, look: TerminalLook) -> String {
             (size.clamp(4.0, 72.0) * 100.0).round() / 100.0
         );
     }
+    if let Some(palette) = look.palette {
+        for option in palette_options(palette) {
+            command += &format!(" -o '{option}'");
+        }
+    } else if look.effect.is_some() {
+        // Under the tube's curved glass the text keeps clear of the edge, as with
+        // a palette; the terminal's own colours are kept.
+        command += " -o window.padding.x=10 -o window.padding.y=8";
+    }
     command + program
+}
+
+/// Alacritty's settings for each palette: its 16 colours, the text, cursor and
+/// selection colours, and padding so the text keeps clear of the glass's edge.
+pub(crate) fn palette_options(palette: TerminalPalette) -> Vec<String> {
+    match palette {
+        // Every colour a shade of green, so programs stay readable in one phosphor.
+        TerminalPalette::GreenPhosphor => {
+            let normal = [
+                "#06140a", "#3fbf63", "#5fe082", "#8dffa8", "#2f9e52", "#4fcf73", "#6ff094",
+                "#9dffb5",
+            ];
+            let bright = [
+                "#2a6e3e", "#6ff094", "#9dffb5", "#c6ffd4", "#4fcf73", "#8dffa8", "#b0ffc4",
+                "#e0ffe8",
+            ];
+            let names = [
+                "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+            ];
+            let mut options = vec![
+                "colors.primary.background=\"#06140a\"".to_string(),
+                "colors.primary.foreground=\"#7dffa0\"".to_string(),
+                "colors.cursor.text=\"#06140a\"".to_string(),
+                "colors.cursor.cursor=\"#9dffb5\"".to_string(),
+                "colors.selection.text=\"#06140a\"".to_string(),
+                "colors.selection.background=\"#5fe082\"".to_string(),
+                "window.padding.x=10".to_string(),
+                "window.padding.y=8".to_string(),
+            ];
+            for (i, name) in names.iter().enumerate() {
+                options.push(format!("colors.normal.{name}=\"{}\"", normal[i]));
+                options.push(format!("colors.bright.{name}=\"{}\"", bright[i]));
+            }
+            options
+        }
+    }
 }
 
 pub(crate) fn dock(inner: &Inner, area: Option<Area>, which: Docked) -> Result<TerminalDock> {
@@ -243,6 +293,11 @@ pub(crate) fn dock(inner: &Inner, area: Option<Area>, which: Docked) -> Result<T
         done.moved = true;
     }
 
+    // The effect over the terminal: put on or taken off each time it is placed.
+    if let Docked::Terminal(look) = which {
+        apply_effect(inner, &id, look.effect);
+    }
+
     // Give focus back to whatever had it: normally PhaseShift, or the docked window
     // itself when it had it (the Mini browser's page, when Alt opened its bar: handing
     // the keyboard to PhaseShift then made Umbriel, set to move the pointer with focus,
@@ -261,6 +316,43 @@ pub(crate) fn dock(inner: &Inner, area: Option<Area>, which: Docked) -> Result<T
         }
     }
     Ok(done)
+}
+
+/// The name of Umbriel's preset for each effect: Puck's own, installed with Puck and
+/// included from its `puck.toml` (`deploy/umbriel/effects/`).
+pub(crate) fn effect_preset(effect: TerminalEffect) -> &'static str {
+    match effect {
+        TerminalEffect::Crt => "puck-crt",
+    }
+}
+
+/// The Umbriel request that puts `effect` on window `id`, or takes Puck's off (`None`:
+/// Umbriel's own choice for the window again, normally none).
+pub(crate) fn effect_request(id: &str, effect: Option<TerminalEffect>) -> serde_json::Value {
+    match effect {
+        Some(effect) => json!({"cmd": "action", "action": "effect-window-set",
+                               "effect": effect_preset(effect), "window": id}),
+        None => json!({"cmd": "action", "action": "effect-window-reset", "window": id}),
+    }
+}
+
+/// Put the effect over the docked terminal's window, or take it off. Asks
+/// Umbriel only when the window or the effect changed since the last time. A refusal
+/// (Puck's preset not installed, say) is logged, not an error: the terminal works
+/// without its effect, and the next placing tries again.
+fn apply_effect(inner: &Inner, id: &str, effect: Option<TerminalEffect>) {
+    let mut last = inner.terminal_effect.lock().unwrap();
+    if last
+        .as_ref()
+        .is_some_and(|(window, shown)| window == id && *shown == effect)
+    {
+        return;
+    }
+    match request(&inner.config.socket, &effect_request(id, effect)) {
+        Ok(_) => *last = Some((id.to_owned(), effect)),
+        Err(e) if inner.config.log => eprintln!("Puck: the terminal's effect was not changed: {e}"),
+        Err(_) => {}
+    }
 }
 
 /// Give the keyboard to the Mini browser's page (`page`) or to the dashboard. Inside
@@ -325,11 +417,17 @@ pub(crate) fn wait_for<T>(
 mod tests {
     use super::TerminalLook;
     use super::terminal_command;
+    use super::{TerminalPalette, palette_options};
 
     #[test]
     fn alacritty_gets_the_requested_opacity_and_size_only() {
         let base = "alacritty --class puck.terminal";
-        let look = |opacity, font_size| TerminalLook { opacity, font_size };
+        let look = |opacity, font_size| TerminalLook {
+            opacity,
+            font_size,
+            palette: None,
+            effect: None,
+        };
         assert_eq!(
             terminal_command(base, look(Some(0.85), None)),
             "alacritty --class puck.terminal -o window.opacity=0.85 \
@@ -367,6 +465,8 @@ mod tests {
         let look = TerminalLook {
             opacity: Some(0.85),
             font_size: Some(12.0),
+            palette: None,
+            effect: None,
         };
         assert_eq!(
             terminal_command(base, look),
@@ -377,7 +477,70 @@ mod tests {
         let plain = TerminalLook {
             opacity: None,
             font_size: None,
+            palette: None,
+            effect: None,
         };
         assert_eq!(terminal_command(base, plain), base);
+    }
+
+    // Under the tube without a palette, only the padding is added: the
+    // terminal's own colours stay.
+    #[test]
+    fn the_tube_alone_adds_padding_and_keeps_the_colours() {
+        use super::TerminalEffect;
+        let look = TerminalLook {
+            opacity: Some(1.0),
+            font_size: None,
+            palette: None,
+            effect: Some(TerminalEffect::Crt),
+        };
+        let command = terminal_command("alacritty --class puck.terminal -e /x/launch", look);
+        assert!(command.contains(" -o window.padding.x=10 -o window.padding.y=8"));
+        assert!(!command.contains("colors.primary"));
+        assert!(command.ends_with(" -e /x/launch"));
+    }
+
+    // The CRT tube is Puck's own preset, put on one window by its id; no effect
+    // takes Puck's off again, back to Umbriel's own choice for the window.
+    #[test]
+    fn the_crt_effect_is_asked_for_by_preset_and_window() {
+        use super::{TerminalEffect, effect_request};
+        assert_eq!(
+            effect_request("w1", Some(TerminalEffect::Crt)),
+            serde_json::json!({"cmd": "action", "action": "effect-window-set",
+                               "effect": "puck-crt", "window": "w1"})
+        );
+        assert_eq!(
+            effect_request("w1", None),
+            serde_json::json!({"cmd": "action", "action": "effect-window-reset", "window": "w1"})
+        );
+    }
+
+    #[test]
+    fn the_green_phosphor_palette_is_quoted_and_comes_before_the_program() {
+        // Every option single-quoted for /bin/sh, before `-e`.
+        let base = "alacritty --class puck.terminal -e /lib/puck/bin/puck-launch";
+        let look = TerminalLook {
+            opacity: Some(1.0),
+            font_size: None,
+            palette: Some(TerminalPalette::GreenPhosphor),
+            effect: None,
+        };
+        let command = terminal_command(base, look);
+        assert!(command.starts_with(
+            "alacritty --class puck.terminal -o window.opacity=1.00 \
+             -o colors.transparent_background_colors=true \
+             -o 'colors.primary.background=\"#06140a\"' -o 'colors.primary.foreground=\"#7dffa0\"'"
+        ));
+        assert!(command.ends_with(" -e /lib/puck/bin/puck-launch"));
+        let options = palette_options(TerminalPalette::GreenPhosphor);
+        assert_eq!(options.len(), 8 + 16);
+        for option in &options {
+            assert!(command.contains(&format!(" -o '{option}'")));
+            // Nothing that could end the quoting or start another command.
+            assert!(!option.contains('\'') && !option.contains(';') && !option.contains('$'));
+        }
+        // Not for other terminals.
+        assert_eq!(terminal_command("foot --app-id x", look), "foot --app-id x");
     }
 }

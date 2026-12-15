@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Effects
 import "ParkedLayout.js" as ParkedLayout
 
 // The parked-windows area: one tile per parked window, each keeping that window's
@@ -14,6 +15,10 @@ import "ParkedLayout.js" as ParkedLayout
 // that (`borrowRequested`) and puts it back when PhaseShift is clicked beside it. Its
 // tile stays in place meanwhile, marked as in use.
 // Look: window tiles are lighter rounded panels inside the card.
+// In the Workshop theme the area is a cork bulletin board in an oak frame
+// (ui/workshop/CorkBoard.qml, loaded only in that theme) and each window is a print
+// pinned to it: a white border, the title written under the picture, a coloured
+// pushpin at the top, a slight, steady tilt and a shadow on the cork.
 Tile {
     id: area
     required property var bridge
@@ -30,13 +35,31 @@ Tile {
     // Alt+click: show `window` (an id) over PhaseShift; `then(reply)` when done.
     signal borrowRequested(string window, var then)
 
+    // The Workshop board.
+    readonly property bool onBoard: theme.workshop
+    workshopFaceSource: Qt.resolvedUrl("workshop/CorkBoard.qml")
+    padding: onBoard ? 30 : theme.padding
+    readonly property color ink: onBoard ? "#2a2722" : theme.text
+    readonly property color mutedInk: onBoard ? Qt.rgba(0.16, 0.15, 0.13, 0.6) : theme.mutedText
+    readonly property var pinColours: ["#d23c2f", "#2f6fd2", "#2f9a4a", "#e0a81c", "#8a3fc0"]
+    // A number from a window's id, the same every time: its tilt and pin colour.
+    function stableNumber(text) {
+        let n = 7;
+        for (let i = 0; i < text.length; ++i) n = (n * 31 + text.charCodeAt(i)) % 100003;
+        return n;
+    }
+
     readonly property var desktop: bridge.desktop || ({ connected: false, parked: [] })
     readonly property bool supported: !!(bridge.capabilities && bridge.capabilities.retrieve)
     readonly property var windows: desktop.connected ? (desktop.parked || []) : []
     // Tiles take the proportions of the captured image when there is one (exactly
     // what is drawn), otherwise of the window's size as the desktop reports it.
-    readonly property var shapes: windows.map(w => w.preview && w.preview.width > 0
-        ? { width: w.preview.width, height: w.preview.height } : w)
+    readonly property var shapes: windows.map(w => {
+        const shape = w.preview && w.preview.width > 0 ? { width: w.preview.width, height: w.preview.height } : w;
+        // A print on the board is a little taller than its picture: the white
+        // border and the title under it.
+        return onBoard ? { width: shape.width * 1.04, height: shape.height * 1.2 } : shape;
+    })
 
     // One tile per window id, kept across status updates, so a tile (and the image it
     // shows) is updated in place rather than rebuilt every time the service reports.
@@ -106,8 +129,19 @@ Tile {
         Label {
             objectName: "parkedStatus"
             Layout.fillWidth: true
+            Layout.maximumWidth: area.onBoard ? 380 : -1
             wrapMode: Text.Wrap
-            color: area.message ? area.theme.error : area.theme.mutedText
+            // On the board: written on an index card.
+            padding: area.onBoard ? 10 : 0
+            background: Rectangle {
+                visible: area.onBoard
+                color: "#fbfaf4"
+                border.width: 1
+                border.color: Qt.rgba(0, 0, 0, 0.12)
+                rotation: -0.6
+                antialiasing: true
+            }
+            color: area.message ? (area.onBoard ? "#9b1c1c" : area.theme.error) : area.mutedInk
             font.pointSize: Math.max(7, area.font.pointSize * area.theme.detailScale)
             visible: text !== ""
             text: area.message || area.emptyText
@@ -121,7 +155,10 @@ Tile {
             contentHeight: arrangement.contentHeight
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: field.contentHeight > field.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-            readonly property var arrangement: ParkedLayout.arrange(area.shapes, width, height, 12, 320)
+            // On the board: more room between prints, and above them for the pins.
+            topMargin: area.onBoard ? 10 : 0
+            readonly property real spacing: area.onBoard ? 30 : 12
+            readonly property var arrangement: ParkedLayout.arrange(area.shapes, width, height - topMargin, spacing, 320)
             Repeater {
                 id: tiles
                 model: tileModel
@@ -138,6 +175,12 @@ Tile {
                     readonly property bool showsImage: preview.ready
                     objectName: "parkedTile"
                     x: rect.x; y: rect.y; width: rect.width; height: rect.height
+                    readonly property int luck: area.stableNumber(wid)
+                    rotation: area.onBoard ? ((luck % 7) - 3) * 0.45 : 0
+                    antialiasing: area.onBoard
+                    // The print's border; the picture sits inside it, the title below.
+                    readonly property real border: area.onBoard ? Math.max(4, Math.min(8, width * 0.03)) : 2
+                    readonly property bool titleBelow: area.onBoard && height >= 80
                     enabled: area.pendingId === "" && !area.borrowBusy && area.bridge.ready
                              && !modelData.borrowed
                     hoverEnabled: true
@@ -167,7 +210,31 @@ Tile {
                             event.accepted = true;
                         }
                     }
-                    background: Rectangle {
+                    background: area.onBoard ? printPaper : panel
+                    // A photographic print on the cork (Workshop).
+                    Rectangle {
+                        id: printPaper
+                        objectName: "parkedPrint"
+                        visible: area.onBoard
+                        color: tile.down ? "#e9e6dd" : "#f7f5ef"
+                        border.width: tile.visualFocus || tile.modelData.urgent ? 2 : 1
+                        border.color: tile.visualFocus || tile.modelData.urgent ? "#2c4f8f" : Qt.rgba(0, 0, 0, 0.12)
+                        antialiasing: true
+                        opacity: tile.enabled || tile.pending ? 1 : 0.6
+                        layer.enabled: area.onBoard
+                        layer.effect: MultiEffect {
+                            shadowEnabled: true
+                            shadowColor: "#000000"
+                            shadowOpacity: tile.hovered ? 0.6 : 0.45
+                            shadowBlur: tile.hovered ? 0.6 : 0.4
+                            shadowHorizontalOffset: 2
+                            shadowVerticalOffset: tile.hovered ? 8 : 4
+                            autoPaddingEnabled: true
+                        }
+                    }
+                    Rectangle {
+                        id: panel
+                        visible: !area.onBoard
                         radius: area.theme.controlRadius
                         color: tile.down ? area.theme.surfaceContainerHighest
                              : tile.hovered || tile.visualFocus ? area.theme.surfaceContainerHigh
@@ -179,13 +246,57 @@ Tile {
                     PreviewImage {
                         id: preview
                         anchors.fill: parent
-                        anchors.margins: 2
+                        anchors.margins: tile.border
+                        anchors.bottomMargin: tile.titleBelow ? 24 : tile.border
                         preview: tile.modelData.preview || null
                         opacity: tile.enabled || tile.pending ? 1 : 0.6
                     }
                     // Title strip over the bottom of a real image.
+                    // On the board the title is written under the picture instead.
+                    Label {
+                        objectName: "parkedPrintTitle"
+                        visible: tile.showsImage && tile.titleBelow
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        anchors.leftMargin: tile.border + 2; anchors.rightMargin: tile.border + 2
+                        height: 24
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        color: area.ink
+                        text: area.tileText(tile.modelData, tile.pending)
+                    }
+                    // The pushpin holding it up.
+                    Item {
+                        id: pin
+                        objectName: "parkedPin"
+                        visible: area.onBoard
+                        z: 11
+                        width: 16; height: 16
+                        x: (tile.width - width) / 2
+                        y: -6
+                        readonly property color colour: area.pinColours[tile.luck % area.pinColours.length]
+                        Rectangle {                      // its shadow on the print
+                            x: 4; y: 5; width: 14; height: 12; radius: 7
+                            color: Qt.rgba(0, 0, 0, 0.3)
+                        }
+                        Rectangle {                      // the head
+                            anchors.fill: parent
+                            radius: width / 2
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: Qt.lighter(pin.colour, 1.45) }
+                                GradientStop { position: 0.55; color: pin.colour }
+                                GradientStop { position: 1.0; color: Qt.darker(pin.colour, 1.6) }
+                            }
+                            border.width: 0.8
+                            border.color: Qt.darker(pin.colour, 2.0)
+                        }
+                        Rectangle {                      // the lamp's highlight
+                            x: 4; y: 3; width: 5; height: 4; radius: 2.5
+                            color: Qt.rgba(1, 1, 1, 0.75)
+                        }
+                    }
                     Rectangle {
-                        visible: tile.showsImage && tile.height >= 48
+                        visible: tile.showsImage && tile.height >= 48 && !area.onBoard
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 2 }
                         height: stripText.implicitHeight + 6
                         radius: area.theme.controlRadius / 2
@@ -222,7 +333,7 @@ Tile {
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
                             text: area.tileText(tile.modelData, tile.pending)
-                            color: area.theme.text
+                            color: area.ink
                         }
                         Label {
                             Layout.fillWidth: true
@@ -231,7 +342,7 @@ Tile {
                             elide: Text.ElideRight
                             visible: text !== "" && tile.height >= 72
                             font.pointSize: Math.max(7, labelText.font.pointSize - 1)
-                            color: area.theme.mutedText
+                            color: area.mutedInk
                             text: tile.modelData.parent ? "Dialog of " + (area.parentTitle(tile.modelData) || "another window")
                                 : tile.modelData.urgent ? "Wants attention"
                                 : (tile.app.name || tile.modelData.app_id || "")

@@ -60,6 +60,8 @@ QtObject {
         outer_margin: 6,
         // Where colours come from: "default" follows Noctalia's colours (its
         // colour file, else its built-in palette); "system" the desktop's own app colours.
+        // "workshop" is the hand-drawn desk: its own materials and fixed layout;
+        // menus and pop-ups keep Noctalia's colours, as with "default".
         theme: "default"
     })
     property string fontFamily: ""          // "" = the desktop's font
@@ -70,9 +72,17 @@ QtObject {
     property real backgroundOpacity: 0
     property real cardOpacity: 0.85
     property real terminalFontSize: 0
-    property int tileGap: 6
-    property int outerMargin: 6
+    // The spacing the style file asks for; `tileGap` and `outerMargin` are what is used.
+    property int styleTileGap: 6
+    property int styleOuterMargin: 6
     property string themeChoice: "default"
+    // The Workshop theme: objects on a wooden desk, with more air around them.
+    // Its spacing and layout are part of the look, so the style file's do not apply.
+    readonly property bool workshop: themeChoice === "workshop"
+    readonly property int workshopGap: 24
+    readonly property int workshopMargin: 40
+    readonly property int tileGap: workshop ? workshopGap : styleTileGap
+    readonly property int outerMargin: workshop ? workshopMargin : styleOuterMargin
     property string styleProblem: ""
 
     // Shapes and sizes the tiles share, from the reference design.
@@ -267,8 +277,8 @@ QtObject {
             if (key === "version") continue;
             const value = data[key];
             if (key === "theme") {
-                if (value !== "default" && value !== "system") {
-                    styleProblem = "style file: theme must be default or system"; return false;
+                if (value !== "default" && value !== "system" && value !== "workshop") {
+                    styleProblem = "style file: theme must be default, system or workshop"; return false;
                 }
             } else if (key === "font_family") {
                 if (typeof value !== "string" || value.length === 0 || value.length > 256 || /[\r\n]/.test(value)) {
@@ -288,8 +298,8 @@ QtObject {
         cardOpacity = next.card_opacity;
         terminalFontSize = next.terminal_font_size;
         themeChoice = next.theme;
-        tileGap = Math.round(next.tile_gap);
-        outerMargin = Math.round(next.outer_margin);
+        styleTileGap = Math.round(next.tile_gap);
+        styleOuterMargin = Math.round(next.outer_margin);
         styleProblem = "";
         return true;
     }

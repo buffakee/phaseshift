@@ -9,6 +9,7 @@ removes them again in one step.
 | `puck.toml` | Puck's part of the setup, installed as `~/.config/umbriel/puck.toml` |
 | `puck-config.py` | Shows, installs, updates and removes that setup |
 | `tests/test_puck_keys.py` | Tests for `puck-config.py`, on made-up config folders |
+| `effects/puck-crt/` | The CRT tube Puck draws over its docked terminal in the Workshop theme: a window effect (`effect.toml`, `shader.glsl`), included from `puck.toml` |
 
 ## Before you start
 

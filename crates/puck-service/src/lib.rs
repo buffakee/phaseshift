@@ -6,7 +6,7 @@
 //! history: docs/PROTOCOL.md.
 use puck_core::{
     Error, Result,
-    desktop::{Area, DesktopBackend, DesktopStatus, TerminalLook},
+    desktop::{Area, DesktopBackend, DesktopStatus, TerminalEffect, TerminalLook, TerminalPalette},
     layout::{
         ModuleInstance, NOTES_KIND, NOTES_MAX, OPTIONS_SETTING, Place, Placement, RECENT_NOTE_KIND,
         registry,
@@ -193,6 +193,14 @@ pub enum Command {
         /// `terminal_font_size`); absent: Alacritty's own setting.
         #[serde(default)]
         font_size: Option<f64>,
+        /// Its colours when Puck starts it (`"green_phosphor"` for the Workshop
+        /// theme's CRT monitor); absent: Alacritty's own.
+        #[serde(default)]
+        palette: Option<TerminalPalette>,
+        /// The effect drawn over its window (`"crt"` for the Workshop theme's
+        /// tube); absent: none (one shown before is taken off).
+        #[serde(default)]
+        effect: Option<TerminalEffect>,
     },
     /// The clipboard history: on/off, saving, problem, items newest first.
     ClipboardList {},
@@ -431,8 +439,18 @@ pub fn run_desktop(desktop: &dyn DesktopBackend, id: Value, command: Command) ->
             area,
             opacity,
             font_size,
+            palette,
+            effect,
         } => desktop
-            .dock_terminal(area, TerminalLook { opacity, font_size })
+            .dock_terminal(
+                area,
+                TerminalLook {
+                    opacity,
+                    font_size,
+                    palette,
+                    effect,
+                },
+            )
             .map(|r| json!(r)),
         _ => Err(Error::Invalid("not a desktop request".into())),
     };
@@ -916,4 +934,66 @@ pub fn default_socket_path() -> Result<PathBuf> {
         .filter(|dir| !dir.is_empty())
         .map(|dir| PathBuf::from(dir).join("puck").join("puck.sock"))
         .ok_or_else(|| Error::Invalid("XDG_RUNTIME_DIR is not set; pass --socket PATH".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command, TerminalEffect, TerminalPalette, parse};
+
+    // The Workshop theme asks for the green phosphor; an unknown palette is refused
+    // with an answer, never passed on.
+    #[test]
+    fn dock_terminal_reads_a_known_palette_only() {
+        let line =
+            br#"{"id": 1, "method": "dock_terminal", "area": null, "palette": "green_phosphor"}"#;
+        match parse(line) {
+            Ok((_, Command::DockTerminal { palette, .. })) => {
+                assert_eq!(palette, Some(TerminalPalette::GreenPhosphor))
+            }
+            Ok(_) => panic!("not dock_terminal"),
+            Err(reply) => panic!("refused: {reply}"),
+        }
+        let plain = br#"{"id": 2, "method": "dock_terminal", "area": null}"#;
+        assert!(matches!(
+            parse(plain),
+            Ok((_, Command::DockTerminal { palette: None, .. }))
+        ));
+        let unknown =
+            br#"{"id": 3, "method": "dock_terminal", "area": null, "palette": "'; rm -rf ~"}"#;
+        let Err(refused) = parse(unknown) else {
+            panic!("an unknown palette was accepted")
+        };
+        assert_eq!(refused["id"], 3);
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap()
+                .contains("invalid request")
+        );
+    }
+
+    // The Workshop theme asks for the CRT tube; absent means none; an unknown
+    // effect is refused, never passed on to the desktop.
+    #[test]
+    fn dock_terminal_reads_a_known_effect_only() {
+        let line = br#"{"id": 1, "method": "dock_terminal", "area": null, "effect": "crt"}"#;
+        assert!(matches!(
+            parse(line),
+            Ok((
+                _,
+                Command::DockTerminal {
+                    effect: Some(TerminalEffect::Crt),
+                    ..
+                }
+            ))
+        ));
+        let plain = br#"{"id": 2, "method": "dock_terminal", "area": null}"#;
+        assert!(matches!(
+            parse(plain),
+            Ok((_, Command::DockTerminal { effect: None, .. }))
+        ));
+        let unknown =
+            br#"{"id": 3, "method": "dock_terminal", "area": null, "effect": "puck-crt; x"}"#;
+        assert!(parse(unknown).is_err(), "an unknown effect was accepted");
+    }
 }

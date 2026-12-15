@@ -110,27 +110,67 @@ get the full idea of how it is supposed to look.
 
 Puck can also take its colours from your GTK theme, and tile gaps, corner
 roundness, transparency and the terminal's text size can be changed in Settings.
+For something completely different, try [Workshop](#workshop).
 
-### Coming next: Workshop
+## Workshop
 
-A hand-drawn, skeuomorphic take on PhaseShift: the same tiles, made into objects on a
-wooden desk. Notes are sticky notes in handwriting, the clipboard is a clipboard, the
-parked windows are photos pinned to a cork board, notifications arrive as letters in
-an in-tray, the media controls are a radio, system stats are dials and the toggles
-are switches on a metal panel. The docked terminal sits inside an old monitor, with
-a curved CRT tube drawn over it by Umbriel (the terminal itself stays an ordinary,
-fully usable terminal). Here it runs the flight tracker, with the
-[Poolsuite](https://poolsuite.net) website in the mini browser.
+**Workshop** is a second, hand-drawn look for PhaseShift: the same tiles, made into
+objects on a wooden desk. It is optional; the Noctalia-coloured look above stays the
+default.
 
 ![Summoning PhaseShift in the Workshop theme](docs/media/07-workshop.webp)
 
 ![PhaseShift in the Workshop theme: sticky notes, a cork board of parked windows, a CRT terminal with the flight tracker, and Poolsuite in the mini browser](docs/media/07-workshop.png)
 
-Workshop is not in this release yet. It is opt-in: the Noctalia-coloured look above
-stays the default. These were recorded in the same way as the other pictures, with
-made-up content, from the development version; the parked browser shows this
-project's GitHub page, and the mini browser shows Poolsuite as it was on the day of
-recording, not signed in (it belongs to its owners).
+| Tile | On the desk |
+|---|---|
+| **Notes** | Sticky notes in handwriting, each its own colour |
+| **Clipboard** | A clipboard with a steel clip, the history written on its paper |
+| **Parked windows** | Live previews pinned to a cork board like photos |
+| **Terminal** | An old CRT monitor; Umbriel draws a curved, glowing tube over the terminal |
+| **Mini browser**, **Calendar** | The browser in its own frame; a page-a-day desk calendar |
+| **Notifications** | Letters with stamps in a wooden in-tray |
+| **Now playing**, **Focus timer** | A bakelite radio; a red LED clock |
+| **System** | Lit toggle switches and faders on a metal panel; CPU, temperature, memory and disk on panel dials |
+| **To-do**, **Calculator**, **File shelf** | A ruled scratch pad with ink ticks; a desk calculator; a felt-lined tray of paper sheets |
+
+**Turn it on** in Puck Settings → Appearance → Theme → **Workshop**, or put
+`"theme": "workshop"` in `~/.config/puck/style.json`. It changes at once, and back
+the same way.
+
+Good to know:
+
+- **Its layout is fixed.** Every object has its place on the desk, sized to your
+  screen; tiles can't be dragged while it is on. Your own layout is kept and comes
+  back when you switch to another theme. Tiles you have removed leave their space
+  empty. It is made for 1920×1080 and larger, and fits a 1440×900 laptop screen; on
+  smaller screens the objects get cramped.
+- **Everything works the same.** Typing in notes, parking, Alt+click quick use,
+  dragging files off the tray: only the look changes. The terminal is still a real,
+  fully usable Alacritty window, in its own colours.
+- **The CRT tube is drawn by Umbriel**, as a window effect that Puck installs
+  (`deploy/umbriel/effects/puck-crt`). Puck puts it on its terminal while Workshop
+  shows and takes it off otherwise. Without it the terminal simply has no tube.
+- **Effects appear in screenshots.** So that the tube shows up in screenshots and
+  screen recordings, Puck's Umbriel setup turns on `in_capture`. That is
+  Umbriel-wide: any effects of your own are captured too. Set `in_capture = false`
+  under `[effects]` in your own `config.toml` to keep the old behaviour.
+- **Handwriting** uses the bundled [Caveat](https://github.com/googlefonts/caveat)
+  font (SIL Open Font License); menus and settings keep your desktop's font.
+
+**Already have Puck installed?** Update, then refresh Puck's Umbriel setup so it
+picks up the tube:
+
+```bash
+git pull
+python3 scripts/install.py
+python3 deploy/umbriel/puck-config.py update
+```
+
+These pictures were recorded with made-up content on a private test desktop. The
+parked browser shows this project's GitHub page and the mini browser
+[Poolsuite](https://poolsuite.net), as they were on the day of recording, not
+signed in; they belong to their owners.
 
 ## Puck Settings
 

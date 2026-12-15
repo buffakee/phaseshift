@@ -195,13 +195,40 @@ pub struct Recovery {
 /// Called by an adapter whenever [`DesktopStatus`] changes.
 pub type StatusListener = Box<dyn Fn(&DesktopStatus) + Send + Sync>;
 
-/// How the docked terminal looks when Puck starts it (applied only then).
+/// How the docked terminal looks when Puck starts it (applied only then), and the
+/// effect over its window (applied each time it is placed).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalLook {
     /// How see-through its background is, 0–1; `None`: the terminal's own.
     pub opacity: Option<f64>,
     /// Its text size in points; `None`: the terminal's own.
     pub font_size: Option<f64>,
+    /// A fixed set of colours for the screen (the Workshop theme's CRT monitor);
+    /// `None`: the terminal's own.
+    pub palette: Option<TerminalPalette>,
+    /// A picture effect the desktop draws over the terminal's window (the
+    /// Workshop theme's CRT tube); `None`: none, and one shown before is taken off.
+    /// Unlike the rest, applied every time the terminal is placed.
+    pub effect: Option<TerminalEffect>,
+}
+
+/// The effects the desktop can draw over the docked terminal. A fixed list, like the
+/// palettes: only Puck's own effects are ever asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalEffect {
+    /// The curved glass, glow and scanlines of an old monitor's tube.
+    Crt,
+}
+
+/// The docked terminal's colour sets. A fixed list, so nothing but Puck's own
+/// colours ever reaches the command line that starts the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalPalette {
+    /// Green text glowing on a near-black screen, every colour a shade of green, like
+    /// an old monochrome monitor.
+    GreenPhosphor,
 }
 
 /// The boundary between shared Puck code and one compositor's integration.

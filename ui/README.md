@@ -11,6 +11,12 @@ server is exposed. `shell.qml` is a provisional Quickshell windowed host (Quicks
 `ParkedWindows.qml` is the parked-windows area; `ParkedLayout.js` works out where its
 tiles go; `PlacementEditor.qml` is the shared position/size editor shown in Edit layout.
 
+`workshop/` holds the Workshop theme's objects (the wooden desk, sticky paper, cork
+board, CRT monitor, radio and so on), its shaders and its bundled handwriting font
+(Caveat, OFL). Each module loads its Workshop face by file only while that theme is
+chosen, so the other themes never load them. Its fixed layout is `workshopLayout` in
+`Dashboard.qml`; `tests/tst_workshop.qml` checks it.
+
 The host, bridge, hide/reopen, reconnection, notes and the parked-windows area are
 checked in a private headless Umbriel by `tests/host_check.py` (see docs/DEVELOPMENT.md).
 

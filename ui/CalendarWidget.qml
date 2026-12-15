@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "workshop/Metrics.js" as Metrics
 
 // The Calendar widget, in the bottom strip's Calendar place: the next
 // two weeks' events from the user's calendars (read-only), under a line with "Today"
@@ -15,6 +16,11 @@ import QtQuick.Layouts
 // shows a small warning sign on that line; the Calendars list says which and why.
 // The calendars are fetched by the service (`--calendar on`, calendar.rs) every 15
 // minutes; their addresses stay in ~/.config/puck/calendars.json, never shown here.
+//
+// In the Workshop theme it is a page-a-day desk calendar (ui/workshop/
+// DeskCalendar.qml, loaded by file only in that theme): the month printed on a red band,
+// today's day number big on the left with the weekday over it, and the events written
+// in ink on ruled lines to the right. The same events, menu and messages as ever.
 Item {
     id: widget
     required property var placement
@@ -28,6 +34,14 @@ Item {
     signal resizeBy(real dw, real dh)
     signal released()
     signal removeRequested()
+
+    // The Workshop desk calendar and its ink.
+    readonly property bool onPaper: theme.workshop
+    readonly property color ink: onPaper ? "#2b2418" : theme.text
+    readonly property color mutedInk: onPaper ? "#6f6556" : theme.mutedText
+    readonly property color dayInk: onPaper ? "#a8291d" : theme.primary
+    readonly property real band: Metrics.calendar.band
+    readonly property real dayWidth: Math.round(width * Metrics.calendar.dayShare)
 
     readonly property var status: bridge && bridge.calendar ? bridge.calendar : ({ enabled: false, calendars: [], events: [] })
     readonly property bool hasCalendars: (status.calendars || []).length > 0
@@ -89,10 +103,58 @@ Item {
     }
     HoverHandler { id: hover }
 
-    Tile { anchors.fill: parent; theme: widget.theme }
+    Tile {
+        anchors.fill: parent
+        theme: widget.theme
+        workshopFaceSource: Qt.resolvedUrl("workshop/DeskCalendar.qml")
+    }
+    // Workshop: the month and year on the red band; today's weekday and big day
+    // number on the left of the page.
+    Text {
+        objectName: "calendarMonth"
+        visible: widget.onPaper
+        x: 12
+        height: widget.band
+        verticalAlignment: Text.AlignVCenter
+        text: widget.now.toLocaleDateString(Qt.locale(), "MMMM yyyy").toUpperCase()
+        color: "#fff6ee"
+        font.bold: true
+        font.letterSpacing: 1.6
+        font.pixelSize: 12
+    }
+    Column {
+        objectName: "calendarDayBlock"
+        visible: widget.onPaper
+        x: 0
+        y: widget.band + 8
+        width: widget.dayWidth
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            text: widget.now.toLocaleDateString(Qt.locale(), "dddd").toUpperCase()
+            color: widget.dayInk
+            font.bold: true
+            font.letterSpacing: 1
+            font.pixelSize: 10
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 7
+        }
+        Text {
+            objectName: "calendarDayNumber"
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            text: widget.now.getDate()
+            color: widget.ink
+            font.family: "serif"
+            font.bold: true
+            font.pixelSize: Math.max(24, Math.min(widget.dayWidth * 0.62, (widget.height - widget.band) * 0.5))
+        }
+    }
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Math.min(widget.theme.padding, widget.height / 8)
+        anchors.margins: widget.onPaper ? 8 : Math.min(widget.theme.padding, widget.height / 8)
+        anchors.topMargin: widget.onPaper ? widget.band + 6 : anchors.margins
+        anchors.leftMargin: widget.onPaper ? widget.dayWidth + 8 : anchors.margins
         spacing: 2
         // "Today" on the left, the date on the right, one line.
         RowLayout {
@@ -100,6 +162,7 @@ Item {
             spacing: 6
             Label {
                 objectName: "calendarToday"
+                visible: !widget.onPaper
                 text: "Today"
                 color: widget.theme.primary
                 font.bold: true
@@ -130,6 +193,7 @@ Item {
             Item { Layout.fillWidth: true }
             Label {
                 objectName: "calendarDate"
+                visible: !widget.onPaper
                 text: widget.dateText
                 color: widget.theme.mutedText
                 font.pointSize: Math.max(7, Qt.application.font.pointSize * widget.theme.detailScale)
@@ -160,8 +224,16 @@ Item {
                     readonly property bool firstOfDay: index === 0 || widget.dayName(widget.upcoming[index - 1].start) !== day
                     // Today's heading is the line above the list.
                     readonly property bool showDay: firstOfDay && day !== "Today"
-                    height: line.implicitHeight + (showDay ? dayLabel.implicitHeight + 2 : 0) + 2
+                    height: line.implicitHeight + (showDay ? dayLabel.implicitHeight + 2 : 0) + (widget.onPaper ? 4 : 2)
                     HoverHandler { id: rowHover }
+                    // Workshop: a ruled line under each event.
+                    Rectangle {
+                        visible: widget.onPaper
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        color: Qt.rgba(0.36, 0.52, 0.74, 0.35)
+                    }
                     ThemedToolTip {
                         theme: widget.theme
                         visible: rowHover.hovered
@@ -175,7 +247,7 @@ Item {
                         objectName: "calendarDay"
                         visible: row.showDay
                         text: row.day
-                        color: widget.theme.primary
+                        color: widget.dayInk
                         font.bold: true
                         font.pointSize: Math.max(7, Qt.application.font.pointSize * widget.theme.detailScale)
                     }
@@ -188,14 +260,14 @@ Item {
                         Label {
                             objectName: "calendarEventTime"
                             text: widget.timeOf(row.modelData)
-                            color: widget.theme.mutedText
+                            color: widget.mutedInk
                             Layout.preferredWidth: Math.max(implicitWidth, 44)
                         }
                         Label {
                             objectName: "calendarEventTitle"
                             Layout.fillWidth: true
                             text: row.modelData.title
-                            color: widget.theme.text
+                            color: widget.ink
                             elide: Text.ElideRight
                         }
                     }
@@ -207,7 +279,7 @@ Item {
                     wrapMode: Text.Wrap
                     visible: events.count === 0
                     text: widget.status.fetching ? "Fetching your calendar…" : "Nothing in the next two weeks."
-                    color: widget.theme.mutedText
+                    color: widget.mutedInk
                 }
             }
             // No calendar yet: one field to paste the address into.
@@ -220,7 +292,7 @@ Item {
                     text: !widget.status.enabled ? (widget.status.problem || "The calendar is off.")
                         : "Paste your calendar's private iCal address to see what's coming up."
                     wrapMode: Text.Wrap
-                    color: widget.theme.mutedText
+                    color: widget.mutedInk
                     maximumLineCount: 3
                     elide: Text.ElideRight
                 }

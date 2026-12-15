@@ -77,6 +77,43 @@ TestCase {
         compare(docks()[0].params.font_size, 13.5);
     }
 
+    // In the Workshop theme the terminal goes on the CRT monitor's screen,
+    // opaque, in its own colours under Umbriel's tube effect; the monitor is drawn round
+    // it, never over it. Default: as before.
+    function test_workshop_puts_it_on_the_crt_screen_in_green_phosphor() {
+        // Full size, so the Workshop layout has the terminal wholly on screen.
+        const d = createTemporaryObject(factory, test, { width: 1920, height: 1080 });
+        tryVerify(() => d.holeActive);
+        verify(d.theme.applyStyle(JSON.stringify({ version: 1, theme: "workshop" })));
+        const tile = d.terminalTile();
+        tryVerify(() => docks().length >= 2 && docks()[docks().length - 1].params.effect === "crt",
+                  3000, "asked again with the tube");
+        const last = docks()[docks().length - 1].params;
+        compare(last.opacity, 1);
+        compare(last.effect, "crt", "the CRT tube drawn over it");
+        compare(last.palette, undefined, "its own colours, not the green phosphor");
+        tryVerify(() => {
+            const r = tile.mapToItem(d, 0, 0, tile.width, tile.height);
+            const a = lastArea();
+            return a && a.x === Math.round(r.x + 26) && a.y === Math.round(r.y + 22)
+                && a.width === Math.round(r.width - 52) && a.height === Math.round(r.height - 72);
+        }, 3000, "inside the case: " + JSON.stringify(lastArea()));
+        tryVerify(() => d.holeActive && d.hole.width === lastArea().width);
+        const area = tile.item;
+        tryVerify(() => findChild(area, "crtCase") !== null, 2000, "the monitor is drawn");
+        verify(findChild(area, "crtPowerLamp").color.g > 0.9, "lit while the terminal shows");
+        verify(!findChild(area, "crtGlass").visible, "no glass drawn over the terminal");
+        verify(!findChild(area, "terminalPlaceholder").visible);
+        verify(d.theme.applyStyle(JSON.stringify({ version: 1, theme: "default" })));
+        tryVerify(() => docks()[docks().length - 1].params.effect === undefined, 3000, "no tube in Default");
+        compare(docks()[docks().length - 1].params.palette, undefined);
+        tryVerify(() => findChild(area, "crtCase") === null);
+        tryVerify(() => {
+            const r = d.terminalTile().mapToItem(d, 0, 0, d.terminalTile().width, d.terminalTile().height);
+            return lastArea() && lastArea().width === Math.round(r.width);
+        }, 3000, "the whole tile again");
+    }
+
     function test_editing_the_layout_hides_it_and_shows_the_tile() {
         const d = createTemporaryObject(factory, test);
         tryVerify(() => d.holeActive);

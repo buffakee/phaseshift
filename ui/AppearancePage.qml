@@ -201,6 +201,11 @@ Pane {
                     text: "System"
                     detail: "Follows the colours of your desktop's apps (the GTK theme). Checked each time PhaseShift opens."
                 }
+                ThemeChoice {
+                    choice: "workshop"
+                    text: "Workshop"
+                    detail: "Hand-drawn objects on a wooden desk. It arranges the modules itself; your own layout is kept for the other themes."
+                }
                 Label {
                     objectName: "themeSource"
                     Layout.fillWidth: true
@@ -278,14 +283,24 @@ Pane {
                 }
 
                 Section { text: "Spacing" }
+                Label {
+                    objectName: "workshopSpacingNote"
+                    Layout.fillWidth: true
+                    visible: page.theme.workshop
+                    wrapMode: Text.Wrap
+                    color: page.theme.mutedText
+                    text: "The Workshop theme sets its own spacing, so these apply to the other themes."
+                }
                 StyleSlider {
+                    enabled: !page.theme.workshop
                     key: "tile_gap"; label: "Gap between tiles"
-                    current: page.theme.tileGap; from: 0; to: 32; step: 1
+                    current: page.theme.styleTileGap; from: 0; to: 32; step: 1
                     shown: page.pixels
                 }
                 StyleSlider {
+                    enabled: !page.theme.workshop
                     key: "outer_margin"; label: "Margin around PhaseShift"
-                    current: page.theme.outerMargin; from: 0; to: 64; step: 1
+                    current: page.theme.styleOuterMargin; from: 0; to: 64; step: 1
                     shown: page.pixels
                 }
 

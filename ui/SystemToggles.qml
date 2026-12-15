@@ -22,6 +22,11 @@ import QtQuick.Layouts
 // Icons are Noctalia's own, chosen the way Noctalia 5.4.1 chooses them for the same
 // state (NoctaliaIcon.qml). `fallbackIcon` is the desktop
 // icon-theme name used when Noctalia's icons are not installed.
+//
+// In the Workshop theme the tile is an instrument panel instead: a brushed
+// aluminium plate (ui/workshop/ControlPlate.qml) with indicator lamps, faders, a rotary
+// knob for the power profile and a red power button (ui/workshop/ControlDeck.qml). Both
+// load only in that theme; they do the same things through `system` and `dnd`.
 Tile {
     id: area
     required property var system
@@ -32,6 +37,13 @@ Tile {
     signal sourceRequested()
     signal removeRequested()
     signal placementRequested(var placement)
+
+    readonly property bool onDesk: theme.workshop
+    workshopFaceSource: Qt.resolvedUrl("workshop/ControlPlate.qml")
+    padding: onDesk ? 22 : theme.padding
+    // Workshop: less above and below, so the switches have room on a short plate.
+    topPadding: onDesk ? 14 : padding
+    bottomPadding: onDesk ? 14 : padding
 
     // Its own settings: `hidden`, the buttons left off this tile (by name, as in
     // crates/puck-core/src/layout.rs TOGGLE_NAMES).
@@ -162,7 +174,18 @@ Tile {
 
     ColumnLayout {
         anchors.fill: parent
+        // The Workshop panel's controls, loaded only in that theme.
+        Loader {
+            objectName: "workshopDeck"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: area.onDesk
+            active: area.onDesk
+            source: area.onDesk ? Qt.resolvedUrl("workshop/ControlDeck.qml") : ""
+            onLoaded: item.area = area
+        }
         GridLayout {
+            visible: !area.onDesk
             Layout.fillWidth: true
             Layout.fillHeight: true
             columns: area.columns
@@ -279,10 +302,11 @@ Tile {
                 }
             }
         }
+        // Not in Workshop, where it would break the panel's layout. (Default keeps it.)
         Label {
             objectName: "togglesProblem"
             Layout.fillWidth: true
-            visible: text !== ""
+            visible: !area.onDesk && text !== ""
             text: area.system.problem || ""
             wrapMode: Text.Wrap
             color: area.theme.mutedText

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "workshop/Metrics.js" as Metrics
 
 // File drag transit, below the toggles and clipboard columns: a shelf
 // for files on their way somewhere else. Shelving keeps a reference to the file where
@@ -18,6 +19,11 @@ import QtQuick.Layouts
 // where nothing takes it, or Escape): PhaseShift comes back with the file still shelved
 // (`shelfDrag`, Dashboard.qml). Whether Umbriel keeps the drag going while its source
 // window hides was checked in a private headless Umbriel.
+//
+// In the Workshop theme it is a walnut desk tray lined with green felt
+// (ui/workshop/FileTray.qml), each file a sheet of paper with a folded corner or a
+// manila folder (ui/workshop/FileCard.qml), lying a little askew; both load by file only
+// in that theme. Dropping, dragging out, ✕ and the corner buttons are unchanged.
 Tile {
     id: shelf
     required property var bridge
@@ -28,6 +34,18 @@ Tile {
     signal placementRequested(var placement)
     // A file is being dragged out (true) or the drag ended (false; `dropped`: taken).
     signal dragOut(bool active, bool dropped)
+
+    readonly property bool onDesk: theme.workshop
+    workshopFaceSource: Qt.resolvedUrl("workshop/FileTray.qml")
+    padding: onDesk ? Metrics.fileTray.rim + 6 : theme.padding
+    readonly property color ink: onDesk ? "#2b2418" : theme.text
+    // The same small tilt for a file every time it is drawn.
+    function tiltOf(id) {
+        const text = String(id);
+        let n = 5;
+        for (let i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) % 9973;
+        return ((n % 9) - 4) * 0.7;
+    }
 
     property string problem: ""
     readonly property var items: bridge.shelf && bridge.shelf.items ? bridge.shelf.items : []
@@ -102,7 +120,7 @@ Tile {
                 objectName: "shelfList"
                 anchors.fill: parent
                 orientation: ListView.Horizontal
-                spacing: 6
+                spacing: shelf.onDesk ? 10 : 6
                 clip: true
                 model: shelf.items
                 boundsBehavior: Flickable.StopAtBounds
@@ -117,20 +135,37 @@ Tile {
                     objectName: "shelfItem"
                     width: Math.min(96, Math.max(64, list.height * 0.9))
                     height: list.height
+                    // Workshop: the sheet is shaped like paper, in the middle of the felt.
+                    readonly property real faceHeight: shelf.onDesk ? Math.min(height, width * 1.3) : height
+                    readonly property real faceTop: (height - faceHeight) / 2
                     opacity: modelData.exists ? 1 : 0.5
+                    rotation: shelf.onDesk ? shelf.tiltOf(modelData.id) : 0
                     HoverHandler { id: chipHover }
+                    // Workshop: the sheet or folder it lies on.
+                    Loader {
+                        objectName: "shelfCard"
+                        x: 3; y: chip.faceTop + 3
+                        width: chip.width - 6; height: chip.faceHeight - 6
+                        active: shelf.onDesk
+                        source: shelf.onDesk ? Qt.resolvedUrl("workshop/FileCard.qml") : ""
+                        onLoaded: item.folder = Qt.binding(() => !!chip.modelData.is_dir || chip.modelData.kind === "folder")
+                    }
                     Rectangle {
                         anchors.fill: parent
+                        anchors.margins: shelf.onDesk ? 3 : 0
+                        anchors.topMargin: shelf.onDesk ? chip.faceTop + 3 : 0
+                        anchors.bottomMargin: shelf.onDesk ? chip.faceTop + 3 : 0
                         radius: shelf.theme.controlRadius
-                        color: chipHover.hovered || dragger.active ? shelf.theme.innerFill : "transparent"
+                        color: !(chipHover.hovered || dragger.active) ? "transparent"
+                             : shelf.onDesk ? Qt.rgba(1, 0.92, 0.55, 0.25) : shelf.theme.innerFill
                     }
                     // The picture: a thumbnail for images, else the kind's icon.
                     Item {
                         id: picture
                         anchors.top: parent.top
-                        anchors.topMargin: 4
+                        anchors.topMargin: shelf.onDesk ? chip.faceTop + 16 : 4
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(chip.width - 12, chip.height - nameLabel.implicitHeight - 10)
+                        width: Math.min(chip.width - (shelf.onDesk ? 24 : 12), chip.faceHeight - nameLabel.implicitHeight - (shelf.onDesk ? 30 : 10))
                         height: width
                         Image {
                             id: thumb
@@ -148,31 +183,32 @@ Tile {
                             size: Math.max(18, parent.width * 0.6)
                             name: (shelf.kindIcons[chip.modelData.kind] || shelf.kindIcons.file)[0]
                             fallbackName: (shelf.kindIcons[chip.modelData.kind] || shelf.kindIcons.file)[1]
-                            color: shelf.theme.text
+                            color: shelf.onDesk ? "#4a3d2a" : shelf.theme.text
                         }
                     }
                     Label {
                         id: nameLabel
                         objectName: "shelfName"
                         anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 2
+                        anchors.bottomMargin: shelf.onDesk ? chip.faceTop + 8 : 2
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.margins: 2
+                        anchors.margins: shelf.onDesk ? 7 : 2
                         horizontalAlignment: Text.AlignHCenter
                         text: chip.modelData.exists ? chip.modelData.name : "Missing: " + chip.modelData.name
                         elide: Text.ElideMiddle
-                        color: shelf.theme.text
+                        color: shelf.ink
                         font.pointSize: Math.max(7, Qt.application.font.pointSize * shelf.theme.detailScale)
                     }
                     Label {
                         objectName: "shelfRemove"
                         anchors.top: parent.top
                         anchors.right: parent.right
-                        anchors.margins: 2
+                        anchors.margins: shelf.onDesk ? 5 : 2
+                        anchors.topMargin: shelf.onDesk ? chip.faceTop + 16 : 2
                         text: "✕"
                         visible: chipHover.hovered && !dragger.active
-                        color: removeArea.containsMouse ? shelf.theme.error : shelf.theme.mutedText
+                        color: removeArea.containsMouse ? shelf.theme.error : shelf.onDesk ? "#6f6556" : shelf.theme.mutedText
                         MouseArea {
                             id: removeArea
                             anchors.fill: parent
@@ -229,8 +265,9 @@ Tile {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 visible: list.count === 0 && !drop.containsDrag
-                text: "Drop files here to keep them handy, then drag them where they should go."
-                color: shelf.theme.mutedText
+                objectName: "shelfEmpty"
+                text: "Leave a file here handy!"
+                color: shelf.onDesk ? "#cfe0cf" : shelf.theme.mutedText
                 maximumLineCount: 3
                 elide: Text.ElideRight
             }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "workshop"
 
 // A card showing one note from the notes collection (identified by file name).
 // Saves automatically a moment after typing stops, and at once when PhaseShift hides
@@ -19,8 +20,38 @@ import QtQuick.Layouts
 // notes, pin.
 Tile {
     id: card
-    // Half the usual space around the note, so more of it fits.
+    // Half the usual space around the note, so more of it fits. On a
+    // Workshop sticky note the text starts below the glue strip and keeps clear of
+    // the curled corner.
     padding: Math.round(theme.padding / 2)
+    // Sticky notes: slim margins, still clear of the tape and the curled corner.
+    leftPadding: onPaper ? 9 : padding
+    rightPadding: onPaper ? 8 : padding
+    topPadding: onPaper ? Math.max(8, Math.round(height * 0.11) + 2) : padding
+    bottomPadding: onPaper ? Math.round(Math.min(width, height) * 0.09) : padding
+    // The Workshop theme's paper (ui/workshop/StickyPaper.qml): a colour per card place,
+    // tape when pinned, lifted while pointed at. Dark ink on it instead of theme colours.
+    readonly property bool onPaper: theme.workshop
+    readonly property color ink: onPaper ? "#2b2418" : theme.text
+    // Handwriting on the paper: Caveat (ui/workshop/HandFont.qml), larger than the
+    // desktop's font as handwriting is; the desktop's font until it is loaded.
+    Loader {
+        id: handLoader
+        active: card.onPaper
+        source: card.onPaper ? Qt.resolvedUrl("workshop/HandFont.qml") : ""
+    }
+    readonly property string handFamily: onPaper && handLoader.item ? handLoader.item.family : ""
+    readonly property bool handwritten: handFamily !== ""
+    readonly property font handFont: Qt.font({ family: handFamily, pointSize: Math.round(card.font.pointSize * 1.3 * 10) / 10 })
+    readonly property font handTitleFont: Qt.font({ family: handFamily, bold: true, pointSize: Math.round(card.font.pointSize * 1.4 * 10) / 10 })
+    readonly property color mutedInk: onPaper ? Qt.rgba(0.17, 0.14, 0.09, 0.5) : theme.mutedText
+    workshopFace: Component {
+        StickyPaper {
+            index: card.slot >= 0 ? card.slot : 0
+            pinned: card.pinned
+            lifted: hover.hovered
+        }
+    }
     required property string noteName
     required property var placement
     required property var bridge
@@ -209,9 +240,11 @@ Tile {
                     onDoubleClicked: card.startRenaming()
                 }
                 font.bold: true
-                font.pointSize: Math.round(card.font.pointSize * 1.15)
-                color: card.pinned ? card.theme.primary
-                     : card.preview === "" && card.givenTitle === "" ? card.theme.mutedText : card.theme.text
+                font.family: card.handwritten ? card.handFamily : card.font.family
+                font.pointSize: card.handwritten ? card.handTitleFont.pointSize : Math.round(card.font.pointSize * 1.15)
+                // On paper a pinned note shows its tape instead of a coloured title.
+                color: card.pinned && !card.onPaper ? card.theme.primary
+                     : card.preview === "" && card.givenTitle === "" ? card.mutedInk : card.ink
             }
             TextField {
                 id: titleField
@@ -219,9 +252,9 @@ Tile {
                 visible: card.renaming
                 Layout.fillWidth: true
                 font: noteTitle.font
-                color: card.theme.text
+                color: card.ink
                 placeholderText: "Empty: named by its first line"
-                placeholderTextColor: card.theme.mutedText
+                placeholderTextColor: card.mutedInk
                 maximumLength: 80
                 leftPadding: 2; rightPadding: 2; topPadding: 0; bottomPadding: 0
                 background: Rectangle {
@@ -247,18 +280,31 @@ Tile {
                 text: "Last edited " + card.editedText
             }
         }
+        // Scrolls up and down only, never sideways: the text is as wide as the note, and a word too
+        // long for a line breaks anywhere.
         ScrollView {
+            id: noteScroll
+            objectName: "noteScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            // (A Flickable moves sideways whenever its content is not exactly its width,
+            // narrower too, so say it outright.)
+            Binding { target: noteScroll.contentItem; property: "flickableDirection"; value: Flickable.VerticalFlick }
             TextArea {
                 id: editor
                 objectName: "noteEditor"
                 enabled: card.loaded
-                wrapMode: TextEdit.Wrap
+                wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                 selectByMouse: true
                 placeholderText: card.empty ? "Type a note…" : "Write a Markdown note…"
-                placeholderTextColor: card.theme.mutedText
-                color: card.theme.text
+                placeholderTextColor: card.mutedInk
+                color: card.ink
+                font.family: card.handwritten ? card.handFamily : card.font.family
+                font.pointSize: card.handwritten ? card.handFont.pointSize : card.font.pointSize
+                selectionColor: card.onPaper ? Qt.rgba(0.17, 0.14, 0.09, 0.22) : card.palette.highlight
+                selectedTextColor: card.onPaper ? card.ink : card.palette.highlightedText
                 leftPadding: 0; rightPadding: 0; topPadding: 2; bottomPadding: 2
                 background: null
                 Accessible.name: "Markdown note content"
@@ -273,7 +319,7 @@ Tile {
             wrapMode: Text.Wrap
             visible: card.problem
             text: card.status
-            color: card.theme.error
+            color: card.onPaper ? "#9b1c1c" : card.theme.error
         }
         PlacementEditor {
             visible: card.editing

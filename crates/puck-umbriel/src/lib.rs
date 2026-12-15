@@ -31,7 +31,8 @@ use puck_core::{
     Error, Result,
     desktop::{
         Area, BorrowedWindow, Capabilities, DesktopBackend, DesktopStatus, RecoveredWindow,
-        Recovery, Retrieved, StatusListener, TerminalDock, TerminalLook, WorkspaceRef,
+        Recovery, Retrieved, StatusListener, TerminalDock, TerminalEffect, TerminalLook,
+        WorkspaceRef,
     },
 };
 use serde_json::{Value, json};
@@ -115,6 +116,8 @@ struct Inner {
     keys: Mutex<keys::Guard>,
     /// The settings window last centred over PhaseShift (`settings.rs`).
     settings_centred: Mutex<Option<String>>,
+    /// The effect last put on the docked terminal's window, and that window (/// `dock.rs`), so placing it again asks Umbriel only when something changed.
+    terminal_effect: Mutex<Option<(String, Option<TerminalEffect>)>>,
 }
 
 /// Follows Umbriel in a background thread from `start` until dropped.
@@ -144,6 +147,7 @@ impl UmbrielBackend {
             retrieving: Mutex::new(()),
             keys: Mutex::new(keys::Guard::default()),
             settings_centred: Mutex::new(None),
+            terminal_effect: Mutex::new(None),
         });
         let follower = Arc::clone(&inner);
         let thread = thread::Builder::new()

@@ -5,6 +5,20 @@
 # Undo everything with:  python3 @PUCK_LIB@/deploy/umbriel/puck-config.py undo
 # Full guide: deploy/umbriel/README.md in Puck's source code.
 
+# The CRT tube Puck draws over its docked terminal in the Workshop theme: a
+# window effect, defined here but selected by nothing. Puck puts it on its terminal's
+# window while Workshop shows it and takes it off otherwise. Optional: without the
+# file, Umbriel carries on and the terminal simply has no tube.
+[include.optional]
+files = ["@PUCK_LIB@/deploy/umbriel/effects/puck-crt/effect.toml"]
+
+# Screenshots, recordings and screen shares show window effects as on screen, so the
+# tube is in them too. This is Umbriel-wide: any window,
+# screen or cursor effect of yours would be captured as well. Your config.toml wins
+# if it sets this itself.
+[effects]
+in_capture = true
+
 # Puck's dashboard. It is started by the login service `puck` (scripts/install.py), not
 # by Umbriel, so there is no spawn_when_empty here (that would start a second dashboard). If the dashboard
 # quits, the empty pad hides instead of leaving a blank backdrop.

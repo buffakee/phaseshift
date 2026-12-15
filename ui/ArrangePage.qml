@@ -77,8 +77,13 @@ Pane {
     function arrangement(tiles) {
         return { placements: tiles.map(t => ({ module: t.id, placement: rectOf(t), place: placeOf(t) })) };
     }
+    // The Workshop theme places every module itself: tiles can still be added,
+    // removed and set up here, but not moved or resized.
+    readonly property string fixedMessage: "The Workshop theme places every module itself. "
+        + "Your own layout is kept and comes back with the Default or System theme."
     // Save a finished drag; `say` is shown once it is saved.
     function save(tiles, say) {
+        if (info.fixed) { draft = null; message = fixedMessage; return; }
         const before = info.own ? LayoutPlan.copy(info.tiles) : null;
         draft = tiles;
         send("arrange", arrangement(tiles), ok => {
@@ -214,10 +219,12 @@ Pane {
     property var dragResult: null            // what letting go now would do
     property string limit: ""                // the tile that stops the edge being dragged
     function dragTo(id, dx, dy, px, py) {
+        if (info.fixed) { dragResult = null; return; }
         const t = LayoutPlan.find(info.tiles, id);
         dragResult = LayoutPlan.drop(info.tiles, id, t.x + dx, t.y + dy, px, py, info.width, info.height, info.gap, snap);
     }
     function dropNow() {
+        if (info.fixed) { dragResult = null; message = fixedMessage; return; }
         const result = dragResult;
         dragResult = null;
         if (result === null) { message = "It does not fit there: the space is smaller than the smallest size it works at. Drop it on a bigger free spot, or on another tile to swap them."; return; }
@@ -230,6 +237,7 @@ Pane {
     }
     // `together` (Shift held): the tiles sharing the edge follow it.
     function resizeTo(id, sides, dx, dy, together) {
+        if (info.fixed) { message = fixedMessage; return; }
         let tiles = info.tiles, stopped = "";
         for (const side of sides) {
             const done = LayoutPlan.resize(tiles, id, side, side === "left" || side === "right" ? dx : dy,
@@ -445,7 +453,8 @@ Pane {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 // Keeps its line, so nothing jumps when a message comes or goes.
-                text: page.message !== "" ? page.message : page.selectedTile ? page.nameOf(page.selectedTile.kind) : " "
+                text: page.message !== "" ? page.message : page.info.fixed ? page.fixedMessage
+                    : page.selectedTile ? page.nameOf(page.selectedTile.kind) : " "
                 color: page.message !== "" ? page.theme.text : page.theme.mutedText
             }
             // Removing the parked-windows area while windows are parked.
@@ -509,7 +518,7 @@ Pane {
                     onClicked: page.remove()
                 }
                 ActionButton { objectName: "arrangeUndo"; text: "Undo"; enabled: page.history.length > 0 && !page.saving; onClicked: page.undo() }
-                ActionButton { objectName: "arrangeReset"; text: "Use Puck's own layout"; enabled: page.info.own && !page.saving; onClicked: page.reset() }
+                ActionButton { objectName: "arrangeReset"; text: "Use Puck's own layout"; enabled: page.info.own && !page.saving && !page.info.fixed; onClicked: page.reset() }
             }
         }
         ColumnLayout {

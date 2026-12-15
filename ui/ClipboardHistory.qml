@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "workshop/Metrics.js" as Metrics
 
 // The clipboard history tile: what was copied, newest first, pinned
 // items above. The list and every change come from the service (`clipboard` in the
@@ -14,6 +15,9 @@ import QtQuick.Layouts
 // it was copied; Wayland does not say). Passwords stay a minute and cannot be pinned.
 // Look: rows have no fill, only an outline; a pinned row's outline is bolder
 // and in the accent colour; pointing at a row fills it.
+// In the Workshop theme the tile is a clipboard (ui/workshop/ClipboardBoard.qml):
+// the rows are written on its paper in ink, a pencil line under each, a pinned row
+// marked with a highlighter.
 Tile {
     id: area
     required property var bridge
@@ -29,9 +33,20 @@ Tile {
     signal removeRequested()
     signal placementRequested(var placement)
 
-    // Narrow side margins, the same on both sides: the rows get the width.
-    leftPadding: 7
-    rightPadding: 7
+    // Narrow side margins, the same on both sides: the rows get the width. On
+    // the clipboard the writing stays on the paper, below the clip.
+    leftPadding: onPaper ? Metrics.clipboard.edge + 5 : 7
+    rightPadding: onPaper ? Metrics.clipboard.edge + 5 : 7
+    topPadding: onPaper ? Metrics.clipboard.clipBottom + 6 : padding
+    bottomPadding: onPaper ? Metrics.clipboard.edge + 5 : padding
+    // Loaded by file only in the Workshop theme, so the other themes never load it.
+    workshopFaceSource: Qt.resolvedUrl("workshop/ClipboardBoard.qml")
+    // The Workshop theme's paper and ink; the theme's colours otherwise.
+    readonly property bool onPaper: theme.workshop
+    readonly property color ink: onPaper ? "#23262d" : theme.text
+    readonly property color mutedInk: onPaper ? Qt.rgba(0.14, 0.15, 0.18, 0.55) : theme.mutedText
+    readonly property color iconInk: onPaper ? "#2c4f8f" : theme.primary
+    readonly property color paperColour: "#f8f6ef"
     readonly property var clipboard: bridge.clipboard || ({ enabled: false, items: [] })
     readonly property var items: clipboard.items || []
     readonly property bool usable: bridge.ready && !!clipboard.running
@@ -45,7 +60,7 @@ Tile {
     component RowAction: Rectangle {
         required property var button
         radius: area.theme.controlRadius - 2
-        color: button.down || button.hovered || button.visualFocus ? Qt.alpha(area.theme.text, 0.12) : "transparent"
+        color: button.down || button.hovered || button.visualFocus ? Qt.alpha(area.ink, 0.12) : "transparent"
     }
     Timer { interval: 30000; repeat: true; running: area.visible; onTriggered: area.now = Date.now() }
 
@@ -158,7 +173,7 @@ Tile {
             boundsBehavior: Flickable.StopAtBounds
             // The first row starts below the corner's bin, so the bin never sits on a
             // row's own buttons; the last ends above the status line when there is one.
-            topMargin: area.items.length > 0 ? clearButton.height + 2 : 0
+            topMargin: area.items.length > 0 && !area.onPaper ? clearButton.height + 2 : 0
             bottomMargin: statusBox.visible ? statusBox.height + 4 : 0
             // The scroll bar sits in the tile's right margin, outside the list,
             // so the rows keep the whole width, centred, and it never covers their buttons.
@@ -188,13 +203,31 @@ Tile {
                     || pinButton.activeFocus || deleteButton.activeFocus
                 // No fill, only an outline; pinned: bolder, in the accent colour;
                 // pointed at: filled.
+                // On the clipboard's paper: a pencil line under each row, a highlighter
+                // stroke behind a pinned one, a faint shade while pointed at.
                 background: Rectangle {
                     objectName: "clipboardRowBackground"
-                    radius: area.theme.controlRadius
-                    color: row.down ? area.theme.surfaceContainerHighest
-                         : row.hovered || row.visualFocus ? area.theme.surfaceContainerHigh : "transparent"
-                    border.width: row.visualFocus || row.modelData.pinned ? 2 : 1
-                    border.color: row.visualFocus || row.modelData.pinned ? area.theme.primary : area.theme.outlineVariant
+                    radius: area.onPaper ? 3 : area.theme.controlRadius
+                    color: area.onPaper
+                        ? (row.down ? Qt.rgba(0.15, 0.2, 0.35, 0.13)
+                           : row.hovered || row.visualFocus ? Qt.rgba(0.15, 0.2, 0.35, 0.07)
+                           : row.modelData.pinned ? Qt.rgba(1, 0.9, 0.15, 0.42) : "transparent")
+                        : row.down ? area.theme.surfaceContainerHighest
+                        : row.hovered || row.visualFocus ? area.theme.surfaceContainerHigh : "transparent"
+                    border.width: area.onPaper ? (row.visualFocus ? 1 : 0)
+                        : row.visualFocus || row.modelData.pinned ? 2 : 1
+                    border.color: area.onPaper ? area.iconInk
+                        : row.visualFocus || row.modelData.pinned ? area.theme.primary : area.theme.outlineVariant
+                    Rectangle {
+                        objectName: "clipboardRule"
+                        visible: area.onPaper
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: -2
+                        height: 1
+                        color: Qt.rgba(0.2, 0.3, 0.55, 0.22)
+                    }
                 }
                 contentItem: RowLayout {
                     id: layout
@@ -236,7 +269,7 @@ Tile {
                             size: 18
                             name: area.iconName(row.modelData)
                             fallbackName: "text-x-generic"
-                            color: row.secret ? area.theme.tertiary : area.theme.primary
+                            color: row.secret ? (area.onPaper ? "#8a3b2a" : area.theme.tertiary) : area.iconInk
                         }
                     }
                     ColumnLayout {
@@ -254,7 +287,7 @@ Tile {
                             wrapMode: Text.Wrap
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
-                            color: area.theme.text
+                            color: area.ink
                             font.letterSpacing: row.secret ? 2 : 0
                         }
                         Label {
@@ -264,7 +297,7 @@ Tile {
                             text: area.subline(row.modelData)
                             elide: Text.ElideRight
                             font.pointSize: Math.max(7, area.font.pointSize * area.theme.detailScale)
-                            color: area.theme.mutedText
+                            color: area.mutedInk
                         }
                     }
                 }
@@ -280,7 +313,10 @@ Tile {
                     width: actionRow.implicitWidth + 4
                     height: actionRow.implicitHeight
                     radius: area.theme.controlRadius
-                    color: row.down ? area.theme.surfaceContainerHighest : area.theme.surfaceContainerHigh
+                    color: area.onPaper ? area.paperColour
+                         : row.down ? area.theme.surfaceContainerHighest : area.theme.surfaceContainerHigh
+                    border.width: area.onPaper ? 1 : 0
+                    border.color: Qt.rgba(0.2, 0.3, 0.55, 0.25)
                     Row {
                         id: actionRow
                         anchors.centerIn: parent
@@ -295,7 +331,7 @@ Tile {
                                 theme: area.theme; size: 16
                                 name: row.modelData.pinned ? "pinned-off" : "pin"
                                 fallbackName: "pin"
-                                color: row.modelData.pinned ? area.theme.primary : area.theme.text
+                                color: row.modelData.pinned ? area.iconInk : area.ink
                             }
                             Accessible.name: (row.modelData.pinned ? "Unpin " : "Pin ") + area.headline(row.modelData)
                             ThemedToolTip {
@@ -312,6 +348,7 @@ Tile {
                             padding: 4
                             contentItem: NoctaliaIcon {
                                 theme: area.theme; size: 16; name: "x"; fallbackName: "window-close"
+                                color: area.ink
                             }
                             Accessible.name: "Delete " + (row.secret ? "password" : area.headline(row.modelData))
                             ThemedToolTip { theme: area.theme; visible: deleteButton.hovered; text: "Delete from the history" }
@@ -343,7 +380,7 @@ Tile {
         anchors.bottom: parent.bottom
         height: status.implicitHeight + 8
         radius: area.theme.controlRadius
-        color: area.items.length > 0 ? area.theme.surfaceContainer : "transparent"
+        color: area.items.length === 0 ? "transparent" : area.onPaper ? area.paperColour : area.theme.surfaceContainer
         z: 4
         Label {
             id: status
@@ -352,7 +389,7 @@ Tile {
             anchors.margins: 4
             wrapMode: Text.Wrap
             verticalAlignment: Text.AlignVCenter
-            color: area.theme.mutedText
+            color: area.mutedInk
             font.pointSize: Math.max(7, area.font.pointSize * area.theme.detailScale)
             text: area.message || area.statusText
         }

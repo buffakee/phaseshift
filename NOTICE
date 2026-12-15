@@ -44,6 +44,11 @@ cyberfracture.com; https://github.com/masterhej/cybercenter)
     which also credits SunCalc (BSD-2-Clause) and the data providers, is
     crates/puck-visuals/NOTICE.
 
+Caveat (SIL Open Font License 1.1, Copyright 2014 The Caveat Project Authors;
+https://github.com/googlefonts/caveat)
+  - ui/workshop/fonts/Caveat.ttf: the handwriting in the Workshop theme, bundled
+    unchanged. The licence text is ui/workshop/fonts/Caveat-OFL.txt.
+
 Rust libraries Puck is built with keep their own licences (MIT, Apache-2.0,
 BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unlicense, and CDLA-Permissive-2.0 for the
 bundled list of web certificate authorities); `cargo metadata` lists them.

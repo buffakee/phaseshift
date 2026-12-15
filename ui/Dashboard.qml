@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Shapes
 import "LayoutPlan.js" as LayoutPlan
+import "workshop"
+import "workshop/Metrics.js" as Metrics
 
 Pane {
     id: dashboard
@@ -72,6 +74,10 @@ Pane {
     // The layout is kept as parts of the screen, so tiles keep their places.
     padding: theme.outerMargin       // a margin of workspace around the tiles
     onPaddingChanged: scheduleDock()
+    Connections {                    // Workshop's monitor moves the terminal
+        target: dashboard.theme
+        function onWorkshopChanged() { dashboard.scheduleDock(); }
+    }
     onTileGapChanged: scheduleDock()
     font.family: theme.fontFamily !== "" ? theme.fontFamily : Qt.application.font.family
     font.pointSize: Qt.application.font.pointSize * theme.textScale
@@ -199,8 +205,11 @@ Pane {
         const v = viewRect();
         const inView = r.x >= v.x - 0.5 && r.y >= v.y - 0.5
             && r.x + r.width <= v.x + v.width + 0.5 && r.y + r.height <= v.y + v.height + 0.5;
+        // Workshop: the terminal goes on the CRT monitor's screen, inside its case.
+        const screen = theme.workshop ? Metrics.crtScreen(r.width, r.height) : { x: 0, y: 0, width: r.width, height: r.height };
         const area = !editing && inView
-            ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
+            ? { x: Math.round(r.x + screen.x), y: Math.round(r.y + screen.y),
+                width: Math.round(screen.width), height: Math.round(screen.height) }
             : null;
         const key = JSON.stringify(area);
         if (key === lastDockKey && !force) return;
@@ -213,6 +222,11 @@ Pane {
         // size the style file's `terminal_font_size`, when Puck starts it.
         const look = { area: area, opacity: theme.cardOpacity };
         if (theme.terminalFontSize > 0) look.font_size = theme.terminalFontSize;
+        // Workshop: an opaque screen under the CRT tube that Umbriel draws over
+        // the terminal's window: curved glass, pixel transparency, glow and scanlines
+        //. The terminal keeps its own colours. The tube is put on and taken off at once; the
+        // opacity applies when Puck starts its terminal (Puck never closes it).
+        if (theme.workshop) { look.opacity = 1; look.effect = "crt"; }
         bridge.request("dock_terminal", look, reply => {
             if (key !== dashboard.lastDockKey) return;     // a newer request replaced it
             if (!reply.ok) {
@@ -409,13 +423,22 @@ Pane {
     }
 
     // The background, painted around both spots (all of it when there are none): one
-    // shape, the whole window with the spots left out (even-odd filling).
+    // shape, the whole window with the spots left out (even-odd filling). In the
+    // Workshop theme it is filled with the wooden desk instead of a colour.
     background: Shape {
         id: backdrop
         readonly property rect h: dashboard.hole
         readonly property rect b: dashboard.browserHole
+        Loader {
+            id: deskLoader
+            active: dashboard.theme.workshop
+            width: dashboard.width
+            height: dashboard.height
+            sourceComponent: WoodDesk { objectName: "woodDesk" }
+        }
         ShapePath {
-            fillColor: dashboard.theme.backgroundFill
+            fillColor: dashboard.theme.workshop ? "#3a2416" : dashboard.theme.backgroundFill
+            fillItem: dashboard.theme.workshop && deskLoader.item ? deskLoader.item.texture : null
             strokeColor: "transparent"
             strokeWidth: 0
             fillRule: ShapePath.OddEvenFill
@@ -449,7 +472,8 @@ Pane {
             objectName: "tileHighlight"
             readonly property Item target: dashboard.hoveredTile
             readonly property int w: dashboard.theme.highlightWidth
-            visible: target !== null && !dashboard.editing
+            // Not on the Workshop desk: its objects are not windows.
+            visible: target !== null && !dashboard.editing && !dashboard.theme.workshop
             x: target ? dashboard.leftPadding + canvas.x + target.x - w : 0
             y: target ? dashboard.topPadding + canvas.y + target.y - w : 0
             width: target ? target.width + 2 * w : 0
@@ -754,9 +778,89 @@ Pane {
         placeLeftovers(placements, [], H);
         return { placements: placements, reserved: [] };
     }
-    // The layout in use: the user's own, else the reference.
-    readonly property var reference: ownLayout(viewport.width, viewport.height)
-                                     || referenceLayout(viewport.width, viewport.height)
+    // The Workshop theme's own layout, fixed to the theme: every object where it looks best on the desk, at proportions of the
+    // screen, with the theme's wider gap. The user's own layout is kept, unused, for the
+    // other themes. Left: the clipboard and the calculator. Middle: the sticky notes
+    // across the top, the Mini browser and the bulletin board of parked windows, then
+    // the clock, the radio, the calendar and the dials. Right: the terminal's monitor
+    // (about 4:3), the control panel, the inbox, and beside it the to-do list over the
+    // file tray.
+    function workshopLayout(width, height) {
+        const g = tileGap, modules = bridge.dashboard.modules || [];
+        const W = Math.max(800, Math.floor(width)), H = Math.max(500, Math.floor(height));
+        const placements = [], reserved = [];
+        const R = Math.round;
+        // From edges, so neighbours are exactly one gap apart after rounding.
+        const box = (x0, y0, x1, y1) => ({ x: R(x0), y: R(y0), width: R(x1) - R(x0), height: R(y1) - R(y0) });
+        const take = kind => modules.find(m => m.kind === kind);
+        const put = (m, r) => { if (m) placements.push({ module: m.id, placement: r }); };
+        const putOr = (kinds, name, r) => {
+            const m = kinds.map(take).find(found => found);
+            if (m) put(m, r); else reserved.push({ name: name, rect: r });
+        };
+        const leftW = Math.max(220, W * 0.155), rightW = Math.max(300, W * 0.245);
+        const rightX = W - rightW, midX = leftW + g, midEnd = rightX - g;
+
+        // Left column: the clipboard, then the calculator.
+        const clipEnd = H * 0.53;
+        putOr(["clipboard"], "Clipboard", box(0, 0, leftW, clipEnd));
+        putOr(["calculator"], "Calculator", box(0, clipEnd + g, leftW, H));
+
+        // Right column: the monitor keeps about 4:3 with its bezel, then the control panel,
+        // then the inbox beside the to-do list and the file tray.
+        const termEnd = Math.min(H * 0.47, rightW * 0.80);
+        const panelEnd = termEnd + g + Math.max(150, H * 0.22);
+        putOr(["terminal"], "Terminal", box(rightX, 0, W, termEnd));
+        putOr(["system_toggles"], "Control panel", box(rightX, termEnd + g, W, panelEnd));
+        // The inbox a little wider than the list and tray, for two columns of letters.
+        const trayEnd = rightX + (rightW - g) * 0.6;
+        const todoEnd = panelEnd + g + (H - panelEnd - g) * 0.55;
+        putOr(["notifications"], "Inbox", box(rightX, panelEnd + g, trayEnd, H));
+        putOr(["todo"], "To-do", box(trayEnd + g, panelEnd + g, W, todoEnd));
+        putOr(["file_shelf"], "File tray", box(trayEnd + g, todoEnd + g, W, H));
+
+        // Middle: sticky notes across the top; old left-to-right order kept. A Notes tile
+        // takes the room of as many notes as it has stickies.
+        const notesEnd = Math.max(150, H * 0.22);
+        const hidden = m => m.placement.y >= H ? 0 : 1;
+        const weight = m => m.kind === "notes" ? Math.max(1, ((m.settings || {}).slots || []).length) : 1;
+        let cards = modules.filter(m => m.kind === "recent_note" || m.kind === "notes")
+            .sort((a, b) => hidden(a) - hidden(b) || a.placement.x - b.placement.x || a.placement.y - b.placement.y);
+        const fit = Math.max(1, Math.floor((midEnd - midX + g) / (130 + g)));
+        while (cards.length > 1 && cards.reduce((n, m) => n + weight(m), 0) > fit) cards.shift();
+        const units = Math.max(1, cards.reduce((n, m) => n + weight(m), 0));
+        const unitW = (midEnd - midX - (units - 1) * g) / units;
+        let taken = 0;
+        cards.forEach(m => {
+            const w = weight(m), x0 = midX + taken * (unitW + g);
+            put(m, box(x0, 0, x0 + w * unitW + (w - 1) * g, notesEnd));
+            taken += w;
+        });
+
+        // The bottom row: clock, radio, calendar, dials.
+        const stripY = H - Math.max(130, H * 0.20);
+        const shares = [0.85, 1.35, 0.9, 1.0];
+        const total = shares.reduce((a, b) => a + b, 0);
+        const stripW = midEnd - midX - 3 * g;
+        let x0 = midX;
+        [[["focus_timer"], "Clock"], [["now_playing"], "Radio"], [["calendar", "clock"], "Calendar"],
+         [["system_monitor"], "Dials"]].forEach((place, i) => {
+            const x1 = i === 3 ? midEnd : x0 + stripW * shares[i] / total;
+            putOr(place[0], place[1], box(x0, stripY, x1, H));
+            x0 = x1 + g;
+        });
+
+        // Between them: the Mini browser and the bulletin board.
+        const browserEnd = midX + Math.max(260, (midEnd - midX) * 0.34);
+        putOr(["mini_browser"], "Mini browser", box(midX, notesEnd + g, browserEnd, stripY - g));
+        putOr(["parked_windows"], "Bulletin board", box(browserEnd + g, notesEnd + g, midEnd, stripY - g));
+        placeLeftovers(placements, reserved, H);
+        return { placements: placements, reserved: reserved };
+    }
+    // The layout in use: the Workshop theme's own; else the user's own, else the reference.
+    readonly property var reference: theme.workshop ? workshopLayout(viewport.width, viewport.height)
+                                     : ownLayout(viewport.width, viewport.height)
+                                       || referenceLayout(viewport.width, viewport.height)
     // What the settings window shows and edits: PhaseShift's size and where each tile
     // on screen goes.
     readonly property var layoutInfo: {
@@ -770,7 +874,8 @@ Pane {
             if (m.kind === "notes") item.count = ((m.settings || {}).slots || []).length;
             (p.x + p.width <= W && p.y + p.height <= H ? tiles : waiting).push(item);
         }
-        return { width: W, height: H, gap: tileGap, own: ownLayoutSaved, waiting: waiting,
+        // `fixed`: the theme places everything itself, so there is nothing to arrange.
+        return { width: W, height: H, gap: tileGap, own: ownLayoutSaved, fixed: theme.workshop, waiting: waiting,
                  tiles: LayoutPlan.withLimits(LayoutPlan.valid(tiles, W, H, tileGap) ? tiles
                                               : LayoutPlan.tidy(tiles, W, H, tileGap) || tiles) };
     }

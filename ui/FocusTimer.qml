@@ -11,6 +11,10 @@ import QtQuick.Layouts
 // service (`save_widget_state`), so time passes during sleep and while Puck is not
 // running; a phase that ended meanwhile is reported as soon as Puck sees it.
 // Keeps ticking while PhaseShift is hidden, but only while it runs.
+//
+// In the Workshop theme it is a 1970s LED clock: a black plastic case
+// (ui/workshop/ClockCase.qml) with red seven-segment digits, phase lamps and three keys
+// (ui/workshop/ClockFront.qml), both loaded by file only in that theme.
 Item {
     id: timer
     required property var placement
@@ -65,6 +69,7 @@ Item {
         return m + ":" + (s < 10 ? "0" : "") + s;
     }
     readonly property string timeText: format(leftMs)
+    readonly property bool onDesk: theme.workshop
 
     // --- Actions --------------------------------------------------------------------
     function start() {
@@ -162,8 +167,18 @@ Item {
     Tile {
         anchors.fill: parent
         theme: timer.theme
-        padding: Math.min(theme.padding, timer.height / 8)
+        padding: timer.onDesk ? 0 : Math.min(theme.padding, timer.height / 8)
+        workshopFaceSource: Qt.resolvedUrl("workshop/ClockCase.qml")
+        // The LED clock's front, loaded only in the Workshop theme.
+        Loader {
+            objectName: "workshopClock"
+            anchors.fill: parent
+            active: timer.onDesk
+            source: timer.onDesk ? Qt.resolvedUrl("workshop/ClockFront.qml") : ""
+            onLoaded: item.timer = timer
+        }
         ColumnLayout {
+            visible: !timer.onDesk
             anchors.fill: parent
             spacing: 2
             RowLayout {

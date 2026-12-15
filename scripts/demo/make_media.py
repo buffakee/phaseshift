@@ -381,8 +381,15 @@ def make_art(folder, width, height):
     return wall, cover
 
 
-def config(width, height, output='HEADLESS-1'):
-    return f'''[general]
+def config(width, height, output='HEADLESS-1', workshop=False):
+    # Workshop: Puck's CRT tube for the terminal (selected by Puck at run time), shown
+    # in captures as on screen, as deploy/umbriel/puck.toml sets it.
+    tube = (f'''[include.optional]
+files = ["{ROOT}/deploy/umbriel/effects/puck-crt/effect.toml"]
+[effects]
+in_capture = true
+''' if workshop else '')
+    return tube + f'''[general]
 autostart = []
 [animation]
 enabled = false
@@ -592,6 +599,7 @@ SITES = {
     'github': 'https://github.com/noctalia-dev/noctalia',
     'youtube': 'https://www.youtube.com/',
     'google': 'https://www.google.com/',
+    'poolsuite': 'https://poolsuite.net/',
 }
 THEME_SITES = ['youtube', 'google', 'github', 'youtube', 'google', 'github']
 DISMISS_JS = r"""(() => {
@@ -725,9 +733,11 @@ def wait_for(get, predicate, timeout=8, interval=.15):
     return value
 
 
-def make_gif(folder, width=1280, fps=12):
-    """demo.mkv + demo-captions.json → demo.gif, each step captioned at the bottom."""
-    captions = json.loads((folder / 'demo-captions.json').read_text())
+def make_gif(folder, width=1280, fps=12, name='demo', webp=False):
+    """NAME.mkv + NAME-captions.json → NAME.gif, each step captioned at the bottom.
+    With webp, NAME.webp instead: an animated WebP keeps every colour (the Workshop's
+    paper and wood band badly in a GIF's 256)."""
+    captions = json.loads((folder / f'{name}-captions.json').read_text())
     font = '/usr/share/fonts/google-noto/NotoSans-Bold.ttf'
     draws = []
     for this, nxt in zip(captions, captions[1:]):
@@ -738,10 +748,15 @@ def make_gif(folder, width=1280, fps=12):
                      f"box=1:boxcolor=black@0.62:boxborderw=18:x=(w-text_w)/2:y=h-text_h-46:"
                      f"enable='between(t,{this['start']},{nxt['start']})'")
     chain = ','.join([f'fps={fps}', f'scale={width}:-1:flags=lanczos', *draws])
-    sp.run(['/usr/bin/ffmpeg', '-loglevel', 'error', '-y', '-i', str(folder / 'demo.mkv'), '-vf',
+    if webp:
+        sp.run(['/usr/bin/ffmpeg', '-loglevel', 'error', '-y', '-i', str(folder / f'{name}.mkv'), '-vf', chain,
+                '-c:v', 'libwebp', '-quality', '65', '-compression_level', '6', '-loop', '0',
+                str(folder / f'{name}.webp')], check=True)
+        return
+    sp.run(['/usr/bin/ffmpeg', '-loglevel', 'error', '-y', '-i', str(folder / f'{name}.mkv'), '-vf',
             chain + ',split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];'
                     '[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle',
-            '-loop', '0', str(folder / 'demo.gif')], check=True)
+            '-loop', '0', str(folder / f'{name}.gif')], check=True)
 
 
 STUDIO_HELP = """Commands (type one, then Enter):
@@ -929,6 +944,131 @@ def run_studio(scope):
             print('Not a command:', repr(line), '- type help', flush=True)
 
 
+# --- The Workshop theme: one picture and a short recording ------------------------------
+WORKSHOP_NOTES = [('Plants', 'Water the fern on Sunday\nRepot the basil\nCompost run')]
+WORKSHOP_LETTERS = [('Garden club', 'Seed swap on Saturday', 'Bring spares, take what you need'),
+                    ('Library', 'Your books are due Friday', 'The Peregrine, A Pattern Language'),
+                    ('Bike shop', 'Your bike is ready', 'Collect any time before 6'),
+                    ('Chat', 'Lin', 'Found the cabin photos, sending tonight'),
+                    ('Weather', 'Rain from 3 pm', 'Take the umbrella')]
+# The parked browser window: the project's own public page, nothing signed in.
+WORKSHOP_GITHUB = 'https://github.com/buffakee/phaseshift'
+
+
+# Workshop settings for the pictures: a smaller terminal text size, and the terminal
+# colours of whoever runs this, if Noctalia has rendered them for Alacritty (colour
+# values only).
+WORKSHOP_STYLE = {'version': 1, 'theme': 'workshop', 'terminal_font_size': 7.7}
+WORKSHOP_TERMINAL_COLOURS = HOME / '.config/alacritty/themes/noctalia.toml'
+WORKSHOP_ZOOM = {'poolsuite.net': -1.2239}     # 80 % (Chromium's zoom levels are powers of 1.2)
+
+
+def workshop_zoom(profile):
+    """The Mini browser's zoom for Poolsuite, saved in its (closed) profile, as a person's
+    Ctrl+minus would be."""
+    prefs_path = profile / 'PuckMiniBrowser/Preferences'
+    prefs = json.loads(prefs_path.read_text()) if prefs_path.exists() else {}
+    hosts = prefs.setdefault('partition', {}).setdefault('per_host_zoom_levels', {}).setdefault('x', {})
+    for host, level in WORKSHOP_ZOOM.items():
+        hosts[host] = {'last_modified': '13380000000000000', 'zoom_level': level}
+    prefs_path.parent.mkdir(parents=True, exist_ok=True)
+    prefs_path.write_text(json.dumps(prefs))
+
+
+def workshop_scene(scope):
+    """The Workshop desk at its most complete: the flight tracker (Ortho 3D) in the CRT
+    terminal, Poolsuite in the Mini browser, the project's GitHub page parked beside two
+    made-up apps; everything else made up. Writes OUT/workshop.png and OUT/workshop.webp."""
+    s = type('Scope', (), scope)
+    base, out, msg, puckctl, windows = s.base, s.out, s.msg, s.puckctl, s.windows
+    for title, text in WORKSHOP_NOTES:
+        dash = puckctl('snapshot').get('dashboard') or {}
+        note = next((m for m in dash.get('modules', []) if m['kind'] == 'notes'), None)
+        if note:
+            puckctl('set_notes_count', {'revision': dash.get('revision'), 'module': note['id'],
+                                        'count': len(NOTES) + len(WORKSHOP_NOTES)})
+        made = puckctl('create_note', {'slot': len(NOTES), 'text': text})
+        if 'note' in made:
+            puckctl('title_note', {'note': made['note'], 'title': title})
+    for app_name, summary, body in WORKSHOP_LETTERS:
+        sp.run(['/usr/bin/notify-send', '-a', app_name, summary, body], env=s.env, timeout=10)
+        time.sleep(.3)
+    plan = base / 'Documents/Garden plan.pdf'
+    sp.run(['/usr/bin/magick', '-size', '595x842', 'xc:white', '-pointsize', '28',
+            '-annotate', '+60+100', 'Garden plan', str(plan)], check=False)
+    print('shelf:', puckctl('shelf_add', {'files': [str(plan)]}).get('added'), flush=True)
+
+    if WORKSHOP_TERMINAL_COLOURS.exists():
+        shutil.copy(WORKSHOP_TERMINAL_COLOURS, base / 'config/alacritty/themes/noctalia.toml')
+
+    def park_titled(match, timeout=20):
+        found = wait_for(lambda: [w for w in windows() if match in (w.get('title') or '')], bool, timeout=timeout)
+        time.sleep(3)
+        if not found:
+            print('no window called', match, flush=True)
+            return
+        msg('window-focus', found[-1]['id'])
+        sp.run([str(PUCKCTL), '--socket', str(s.puck_socket), 'park'], env=s.service_env,
+               capture_output=True, timeout=15)
+        time.sleep(1)
+
+    # Two dark made-up windows (white ones look like blank paper on the cork board):
+    # lazygit on the made-up project, in a terminal of its own, and the recipe in a
+    # dark text editor.
+    s.start(['/usr/bin/alacritty', '--class', 'org.example.DemoGit', '-T', 'lazygit — garden-planner',
+             '-o', 'window.dimensions.columns=118', '-o', 'window.dimensions.lines=34',
+             '-e', 'lazygit', '-p', str(base / 'demo-project')])
+    park_titled('lazygit')
+    title, w, h, text = APPS['Recipe']
+    s.start(['/usr/bin/python3', str(base / 'app.py'), 'Recipe', title, str(w), str(h), text,
+             str(base / 'type-Recipe.txt')], dict(s.env, GTK_THEME='Adwaita:dark', ADW_DEBUG_COLOR_SCHEME='prefer-dark'))
+    park_titled('Lemon pasta')
+
+    # The project's GitHub page in a browser window of its own (its own fresh profile),
+    # parked like any other window.
+    github_profile = base / 'github-browser'
+    s.start(['/usr/bin/chromium-browser', f'--user-data-dir={github_profile}', '--ozone-platform=wayland',
+             '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--force-dark-mode',
+             '--enable-features=WebUIDarkMode', '--window-size=1500,1000', '--new-window', WORKSHOP_GITHUB])
+    found = wait_for(lambda: [w for w in windows() if 'phaseshift' in (w.get('title') or '')], bool, timeout=40)
+    time.sleep(4)
+    if found:
+        msg('window-focus', found[-1]['id'])
+        sp.run([str(PUCKCTL), '--socket', str(s.puck_socket), 'park'], env=s.service_env,
+               capture_output=True, timeout=15)
+        time.sleep(1)
+    else:
+        print('the GitHub window did not open', flush=True)
+
+    msg('window-move-to-workspace-silent', 'letter', '--create', settle=.6)
+    if not s.puck_visible():
+        msg('scratchpad-toggle', 'puck', settle=1)
+    s.show_site('poolsuite', wait=10)
+    s.terminal_app('Flight tracker', wait=14)      # the tracker turns to Ortho 3D after 3 s
+    s.still('workshop', settle=3)
+
+    # The recording: the desktop with one app, PhaseShift summoned, a moment on the desk.
+    msg('scratchpad-toggle', 'puck', settle=1.5)
+    msg('workspace-switch', 'letter', settle=.8)
+    msg('window-focus', s.copier)
+    s.tidy()
+    raw = base / 'workshop.mkv'
+    rec = s.recorder(raw)
+    begun = time.time()
+    captions = [{'start': 0, 'text': 'Your desktop, with an app open'}]
+    time.sleep(2.6)
+    captions.append({'start': round(time.time() - begun, 2), 'text': 'Alt+E: the Workshop desk'})
+    time.sleep(.6)
+    msg('scratchpad-toggle', 'puck', settle=0)
+    time.sleep(7)
+    captions.append({'start': round(time.time() - begun, 2), 'text': ''})
+    s.stop_recorder(rec)
+    shutil.copy(raw, out / 'workshop.mkv')
+    (out / 'workshop-captions.json').write_text(json.dumps(captions, indent=1))
+    make_gif(out, fps=10, name='workshop', webp=True)
+    print('wrote', out / 'workshop.webp', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('out', type=Path)
@@ -939,6 +1079,8 @@ def main():
     parser.add_argument('--studio', action='store_true',
                         help='open the demo as a window on your desktop and take commands (snap, theme, ...)')
     parser.add_argument('--studio-headless', action='store_true', help=argparse.SUPPRESS)  # (for checking it)
+    parser.add_argument('--workshop', action='store_true',
+                        help='the Workshop theme: OUT/workshop.png and OUT/workshop.webp')
     args = parser.parse_args()
     studio = args.studio or args.studio_headless
     output = 'WL-1' if args.studio else 'HEADLESS-1'
@@ -972,12 +1114,15 @@ def main():
                 f'[Desktop Entry]\nType=Application\nName={title.split(" — ")[-1]}\nExec=true\n'
                 'Icon=text-x-generic\n')
         (base / 'notify.py').write_text(NOTIFY_SERVER)
-        (base / 'config.toml').write_text(config(width, height, output))
+        (base / 'config.toml').write_text(config(width, height, output, args.workshop))
         # The docked terminal's prompt: no user or machine name.
         (base / 'config/alacritty').mkdir(parents=True)
         (base / 'config/alacritty/alacritty.toml').write_text(
             ALACRITTY_CONFIG.replace('THEME', str(base / 'config/alacritty/themes/noctalia.toml')))
         (base / 'config/fastfetch').mkdir(parents=True)
+        if args.workshop:
+            (base / 'config/puck').mkdir(parents=True, exist_ok=True)
+            (base / 'config/puck/style.json').write_text(json.dumps(WORKSHOP_STYLE) + '\n')
         (base / 'config/fastfetch/config.jsonc').write_text(json.dumps(FASTFETCH_CONFIG, indent=1))
         (base / '.bashrc').write_text("PS1='\\[\\e[1;34m\\]~\\[\\e[0m\\] $ '\nclear\nfastfetch\n")
         state = base / 'puck-state'
@@ -1017,6 +1162,8 @@ def main():
             env['WAYLAND_DISPLAY'] = sock[0].name.removeprefix('umbriel-').removesuffix('.sock')
             terminal_colours(base, env, 'Noctalia')
             prepare_browser(profile, env)
+            if args.workshop:
+                workshop_zoom(profile)
             start(['/usr/bin/python3', str(base / 'notify.py')])
             wall, cover = make_art(base, width, height)
             (base / 'player.py').write_text(PLAYER)
@@ -1159,7 +1306,7 @@ def main():
                 time.sleep(.3)
 
             # Two apps parked (Puck's park key: the focused window into Puck's parking).
-            for name in ('Recipe', 'Budget'):
+            for name in (() if args.workshop else ('Recipe', 'Budget')):
                 wid = spawn(name)
                 msg('window-focus', wid)
                 sp.run([str(PUCKCTL), '--socket', str(puck_socket), 'park'], env=service_env,
@@ -1232,6 +1379,9 @@ def main():
 
             if studio:
                 run_studio(locals())
+                return
+            if args.workshop:
+                workshop_scene(locals())
                 return
 
             # --- The desktop before Puck: one app, nothing else.
